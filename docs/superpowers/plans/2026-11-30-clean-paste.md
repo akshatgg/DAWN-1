@@ -1153,3 +1153,53 @@ and rename the test to `'mac waits for modifiers to be released, then posts Cmd+
 - [ ] **Step 4:** `npm run self-test`. Expected: `SELFTEST OK`.
 - [ ] **Step 5:** `npm run dist:mac` then `codesign --verify --deep "dist/mac-arm64/Clean Paste.app"`, and `npm run dist:win`. Expected: `dist/Clean Paste-0.1.0-win.zip` exists.
 - [ ] **Step 6:** Commit with `git add -A && git commit -m "fix: code review fixes for detection, terminal repair, html, picker and packaging"`.
+
+---
+
+### Task 11: Partial table selections
+
+Users often drag-select **just some rows** of a table in the terminal, without its top border or header separator. Today that produces garbage: Claude Code rows collapse into one paragraph line, and agy rows become a code block. Fix `src/core/terminal-repair.js`. Only change `detect.js` if a test below needs it.
+
+**Rules:**
+- **Box table (Claude Code), relaxed start.**
+  - A block also starts at a line whose trimmed text starts with `├` or `│` *and* contains at least 2 `│`. A quote line has exactly one `│`, so it is never mistaken for a table.
+  - Collect consecutive lines whose trimmed text starts with `┌ ├ │ └`, stopping after a `└` line.
+  - Ignore leading and trailing `├`/`┌`/`└` border lines.
+  - Rows are delimited by `├` lines when there are any, and the content lines within one row are merged per column, as before.
+  - Without a `┌…├` header block, the **first row becomes the header**.
+- **Open table (agy) without its `─┼─` separator.**
+  - A run of at least 2 consecutive non-empty lines that each contain the same number N ≥ 1 of `│` is a table, provided the first line of the run does not start (trimmed) with `│`.
+  - The first row is the header.
+  - The existing continuation rule applies: a row whose first cell is empty merges into the previous row.
+- All existing tests must still pass. In particular, the quote `│ A short quote line.` stays a quote.
+
+**Tests to append verbatim to `test/terminal-repair.test.js`:**
+```js
+test('partial selection: middle rows of a Claude Code box table', () => {
+  const L = read('claude-code-terminal.txt').split('\n');
+  assert.equal(
+    repairTerminal(L.slice(8, 14).join('\n')),
+    '| Free | $0 | Trying the product out for a few days before deciding whether it is worth paying for |\n| --- | --- | --- |\n| Pro | $20/month | Individuals |'
+  );
+});
+test('partial selection: box table starting at the header row (no top border)', () => {
+  const L = read('claude-code-terminal.txt').split('\n');
+  assert.equal(repairTerminal(L.slice(7, 16).join('\n')), TABLE);
+});
+test('partial selection: agy table rows without header separator', () => {
+  const L = read('agy-terminal.txt').split('\n');
+  assert.equal(
+    repairTerminal(L.slice(9, 13).join('\n')),
+    '| Free | $0 | Trying the product out for a few days before deciding whether it is worth paying for |\n| --- | --- | --- |\n| Pro | $20/month | Individuals |\n| Team | $50/month | Small teams that need shared workspaces and admin controls |'
+  );
+});
+test('two-column open rows become a table; multi-line quotes stay quotes', () => {
+  assert.equal(repairTerminal('A │ B\nC │ D'), '| A | B |\n| --- | --- |\n| C | D |');
+  assert.equal(repairTerminal('│ one\n│ two'), '> one two');
+});
+```
+
+- [ ] **Step 1:** Append the tests and run `node --test test/terminal-repair.test.js`. Expected: the new tests FAIL.
+- [ ] **Step 2:** Implement the rules.
+- [ ] **Step 3:** Run `npm test`. Expected: all pass, including all earlier tests.
+- [ ] **Step 4:** Commit with `git add -A && git commit -m "fix(core): repair partial terminal table selections"`.
