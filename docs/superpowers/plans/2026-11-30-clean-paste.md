@@ -1,0 +1,878 @@
+# Clean Paste Implementation Plan
+
+> **For agentic workers:** Implement task by task, in order. Steps use checkbox (`- [ ]`) syntax. Every task ships with its full tests. Write the implementation so that those tests pass **without editing the tests or fixtures**. If a test looks wrong, stop and report it instead of changing it.
+
+**Goal:** Build a macOS + Windows tray app with a "Paste formatted" global shortcut. It turns whatever AI answer is on the clipboard (Markdown, site HTML or a terminal drawing) into clean rich text for Notion, Confluence and Medium.
+
+**Architecture:** A pure Node core (`src/core/`) normalises every clipboard input to Markdown. It splits the Markdown into pickable pieces and renders clean semantic HTML. A thin Electron shell (`src/app/`) owns the tray, the global shortcut, the picker window, clipboard writes and the paste keystroke. Spec: `docs/superpowers/specs/2026-11-30-clean-paste-design.md`.
+
+**Tech Stack:** Node 24, CommonJS, Electron (latest stable), electron-builder, marked, turndown, turndown-plugin-gfm, `node:test`.
+
+## Global Constraints
+
+- Language: plain JavaScript, CommonJS (`require`/`module.exports`), `'use strict';` at the top of every file. No TypeScript, no bundler.
+- Runtime dependencies: exactly `marked`, `turndown`, `turndown-plugin-gfm`. Dev dependencies: exactly `electron`, `electron-builder`. Pin the exact versions that `npm install` resolves (`--save-exact`).
+- Tests: `node:test` + `node:assert/strict` only. `npm test` = `node --test "test/**/*.test.js"`.
+- `src/core/**` must never `require('electron')`.
+- The fixtures in `test/fixtures/` are real captures. Never edit them.
+- No network access at runtime, no telemetry, no auto-update.
+- Default shortcut: macOS `Control+Command+V`, Windows `Control+Alt+Shift+V`.
+- Product name `Clean Paste`, appId `com.akshatgg.cleanpaste`.
+- Git commits: plain conventional messages. **No `Co-Authored-By` lines and no mention of Claude, AI or agy** in commits or files.
+
+## File Structure
+
+```
+package.json                  scripts, deps, electron-builder config
+bin/convert.js                CLI around the core (debug/testing)
+src/core/render.js            Markdown → clean HTML; tableToText
+src/core/pieces.js            Markdown → pickable pieces
+src/core/html-to-markdown.js  site HTML → Markdown
+src/core/terminal-repair.js   terminal screen text → Markdown
+src/core/detect.js            classify clipboard content
+src/core/pipeline.js          prepare() + buildOutput()
+src/app/settings.js           settings.json load/save
+src/app/keystroke.js          send Cmd+V / Ctrl+V
+src/app/paste-flow.js         shortcut flow (deps injected)
+src/app/table-image.js        table markdown → PNG NativeImage
+src/app/picker/picker.html    picker UI
+src/app/picker/picker.js      picker renderer logic
+src/app/picker/preload.js     contextBridge API for the picker
+src/app/main.js               tray, shortcut, picker window, self-test
+scripts/make-icons.js         generates PNG icons (no deps)
+assets/                       generated tray icons
+build/icon.png                generated 512px app icon
+README.md                     user guide (Mac + Windows)
+test/*.test.js                unit tests
+test/fixtures/*               real captures (do not edit)
+```
+
+---
+
+### Task 1: Project scaffold
+
+**Files:**
+- Create: `package.json`, `.gitignore`, `test/smoke.test.js`
+
+**Interfaces:**
+- Produces: `npm test` runs all `test/**/*.test.js`.
+
+- [ ] **Step 1: Create `package.json`**
+
+```json
+{
+  "name": "clean-paste",
+  "productName": "Clean Paste",
+  "version": "0.1.0",
+  "description": "Paste AI answers with real formatting into Notion, Confluence and Medium",
+  "main": "src/app/main.js",
+  "private": true,
+  "license": "MIT",
+  "author": "Akshat Gupta",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\"",
+    "start": "electron .",
+    "self-test": "electron . --self-test test/fixtures/source.md",
+    "icons": "node scripts/make-icons.js",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win"
+  },
+  "engines": { "node": ">=20" }
+}
+```
+
+- [ ] **Step 2: Install dependencies**
+
+Run: `npm install --save-exact marked turndown turndown-plugin-gfm && npm install --save-exact --save-dev electron electron-builder`
+
+- [ ] **Step 3: Create `.gitignore`**
+
+```
+node_modules/
+dist/
+.DS_Store
+```
+
+- [ ] **Step 4: Write `test/smoke.test.js`**
+
+```js
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+test('runtime dependencies load', () => {
+  assert.equal(typeof require('marked').marked.parse, 'function');
+  assert.equal(typeof require('turndown'), 'function');
+  assert.equal(typeof require('turndown-plugin-gfm').gfm, 'function');
+});
+```
+
+- [ ] **Step 5: Run `npm test`.** Expected: 1 pass.
+- [ ] **Step 6: Commit** with `git add -A && git commit -m "chore: scaffold clean-paste project"`.
+
+---
+
+### Task 2: Markdown → clean HTML (`src/core/render.js`)
+
+**Files:**
+- Create: `src/core/render.js`
+- Test: `test/render.test.js`
+
+**Interfaces:**
+- Produces:
+  - `renderHtml(markdown: string, opts?: { tables?: 'html' | 'text' }): string`
+  - `tableToText(tableMarkdown: string): string`
+
+**Rules:**
+- Use `marked` with GFM. The output is wrapped exactly as `<div data-clean-paste="1">` + body + `</div>`. Trim the body; there's no newline right after the opening tag or right before the closing tag.
+- There are no `style` attributes anywhere. The only `class` attribute allowed is `class="language-xxx"` on `<code>` inside `<pre>` for fenced code that has a language.
+- Raw HTML in the Markdown, block or inline, is **escaped** and never passed through.
+- `tables: 'text'` replaces every table with `<pre><code>` + escaped `tableToText(raw)` + `</code></pre>`.
+- `tableToText` works like this. Each cell is the cell's raw inline text, trimmed. Column width is the maximum `.length` in that column, header included. Every row is its cells `padEnd`ed to the column width and joined with `' | '`, then `trimEnd()`ed. The line after the header is, per column, `'-'.repeat(width)`, joined with `'-+-'`. Lines are joined with `'\n'`.
+
+- [ ] **Step 1: Write the failing test `test/render.test.js`**
+
+```js
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { renderHtml, tableToText } = require('../src/core/render');
+
+const source = fs.readFileSync(path.join(__dirname, 'fixtures/source.md'), 'utf8');
+
+test('wraps output in a marker div', () => {
+  const html = renderHtml('Hello');
+  assert.ok(html.startsWith('<div data-clean-paste="1">'), html);
+  assert.ok(html.endsWith('</div>'), html);
+  assert.ok(html.includes('<p>Hello</p>'));
+});
+
+test('renders headings, bold, inline code and links', () => {
+  const html = renderHtml('## Title\n\nSome **bold** and `code` and [a](https://x.y).');
+  assert.match(html, /<h2>Title<\/h2>/);
+  assert.match(html, /<strong>bold<\/strong>/);
+  assert.match(html, /<code>code<\/code>/);
+  assert.match(html, /<a href="https:\/\/x\.y">a<\/a>/);
+});
+
+test('renders GFM tables as plain <table>', () => {
+  const html = renderHtml(source);
+  assert.match(html, /<table>/);
+  assert.match(html, /<th>Plan<\/th>/);
+  assert.match(html, /<td>Free<\/td>/);
+  assert.match(html, /<td>Small teams that need shared workspaces and admin controls<\/td>/);
+});
+
+test('emits no style attributes and only language classes', () => {
+  const html = renderHtml(source);
+  assert.doesNotMatch(html, /style=/);
+  const classes = html.match(/class="[^"]*"/g) || [];
+  for (const c of classes) assert.match(c, /^class="language-[\w+#-]+"$/);
+  assert.match(html, /<pre><code class="language-python">/);
+});
+
+test('escapes raw HTML instead of passing it through', () => {
+  const html = renderHtml('<script>alert(1)</script>\n\nhi <b>x</b>');
+  assert.doesNotMatch(html, /<script/);
+  assert.doesNotMatch(html, /<b>/);
+  assert.match(html, /&lt;script&gt;/);
+});
+
+test('tableToText aligns columns', () => {
+  assert.equal(
+    tableToText('| A | Bee |\n|---|---|\n| 1 | 2 |'),
+    'A | Bee\n--+----\n1 | 2'
+  );
+});
+
+test("tables: 'text' renders tables as preformatted text", () => {
+  const html = renderHtml('Intro\n\n| A | Bee |\n|---|---|\n| 1 | 2 |', { tables: 'text' });
+  assert.doesNotMatch(html, /<table/);
+  assert.ok(html.includes('<pre><code>A | Bee\n--+----\n1 | 2</code></pre>'), html);
+  assert.ok(html.includes('<p>Intro</p>'));
+});
+```
+
+- [ ] **Step 2: Run `node --test test/render.test.js`.** Expected: FAIL (module not found).
+- [ ] **Step 3: Implement `src/core/render.js`** following the rules above. Use a dedicated `new Marked({ gfm: true })` instance with renderer overrides: `html` tokens escaped, `code` without a language gives `<pre><code>`, and with a language gives `<pre><code class="language-x">`. For `tables: 'text'`, walk the tokens with `marked.lexer`, swap each `table` token for a placeholder, and render it as text through `tableToText(token.raw)`.
+- [ ] **Step 4: Run `node --test test/render.test.js`.** Expected: all pass.
+- [ ] **Step 5: Commit** with `git add -A && git commit -m "feat(core): render markdown to clean html"`.
+
+---
+
+### Task 3: Pickable pieces (`src/core/pieces.js`)
+
+**Files:**
+- Create: `src/core/pieces.js`
+- Test: `test/pieces.test.js`
+
+**Interfaces:**
+- Produces: `splitPieces(markdown: string): Array<{ id: string, kind: 'all'|'section'|'table'|'code', label: string, markdown: string }>`
+
+**Rules:**
+- Empty or whitespace-only input returns `[]`.
+- Piece 0 is always `{ id: 'all', kind: 'all', label: 'Whole reply', markdown: <input unchanged> }`.
+- The other pieces come from **top-level** `marked.lexer` tokens, in document order:
+  - **Section:** a heading token with depth 1–3. Its markdown is the `raw` of that heading plus every following token up to, but not including, the next heading with depth ≤ its own, trimmed. **Skip** a section whose trimmed markdown equals the trimmed whole input. Label: `Section: <heading text>`.
+  - **Table:** label `Table N: <header cell texts joined with ' · '>`. If the joined header text is longer than 40 characters, cut it to 40 and add `…`. Markdown is the token's `raw`, trimmed.
+  - **Code:** a fenced code token. Label `Code: <lang or 'text'> (<n> lines)`, or `(1 line)` when n is 1, where n = `text.split('\n').length`. Markdown is the token's `raw`, trimmed.
+- Ids are numbered per kind, counting only the pieces that are kept: `section-1`, `table-1`, `table-2`, `code-1`, and so on.
+
+- [ ] **Step 1: Write the failing test `test/pieces.test.js`**
+
+```js
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { splitPieces } = require('../src/core/pieces');
+
+const source = fs.readFileSync(path.join(__dirname, 'fixtures/source.md'), 'utf8');
+
+test('splits the sample reply into ordered pieces', () => {
+  const pieces = splitPieces(source);
+  assert.deepEqual(pieces.map((p) => [p.id, p.kind, p.label]), [
+    ['all', 'all', 'Whole reply'],
+    ['table-1', 'table', 'Table 1: Plan · Price · Best for'],
+    ['section-1', 'section', 'Section: Steps'],
+    ['code-1', 'code', 'Code: python (2 lines)'],
+  ]);
+  assert.equal(pieces[0].markdown, source);
+});
+
+test('table piece holds the complete table', () => {
+  const table = splitPieces(source).find((p) => p.id === 'table-1');
+  const lines = table.markdown.split('\n');
+  assert.equal(lines.length, 5);
+  assert.equal(lines[0], '| Plan | Price | Best for |');
+});
+
+test('section runs until the next heading of same or higher level', () => {
+  const section = splitPieces(source).find((p) => p.id === 'section-1');
+  assert.ok(section.markdown.startsWith('### Steps'));
+  assert.ok(section.markdown.includes('```python'));
+  assert.ok(section.markdown.endsWith('> A short quote line.'));
+});
+
+test('code piece is the fenced block', () => {
+  const code = splitPieces(source).find((p) => p.id === 'code-1');
+  assert.equal(code.markdown, '```python\ndef hello(name):\n    return f"Hello, {name}!"\n```');
+});
+
+test('plain paragraph gives a single piece', () => {
+  assert.deepEqual(splitPieces('Just one paragraph.').map((p) => p.id), ['all']);
+});
+
+test('empty input gives no pieces', () => {
+  assert.deepEqual(splitPieces('   \n '), []);
+});
+
+test('numbers tables and truncates long headers', () => {
+  const md = '| A | B |\n|---|---|\n| 1 | 2 |\n\ntext\n\n| A very long column header | Another very long header |\n|---|---|\n| x | y |\n\n```\none\n```';
+  const pieces = splitPieces(md);
+  assert.deepEqual(pieces.map((p) => p.label), [
+    'Whole reply',
+    'Table 1: A · B',
+    'Table 2: A very long column header · Another very…',
+    'Code: text (1 line)',
+  ]);
+});
+```
+
+- [ ] **Step 2: Run `node --test test/pieces.test.js`.** Expected: FAIL.
+- [ ] **Step 3: Implement `src/core/pieces.js`** per the rules.
+- [ ] **Step 4: Run `node --test test/pieces.test.js`.** Expected: all pass.
+- [ ] **Step 5: Commit** with `git add -A && git commit -m "feat(core): split markdown into pickable pieces"`.
+
+---
+
+### Task 4: Site HTML → Markdown (`src/core/html-to-markdown.js`)
+
+**Files:**
+- Create: `src/core/html-to-markdown.js`
+- Test: `test/html-to-markdown.test.js`
+
+**Interfaces:**
+- Produces: `htmlToMarkdown(html: string): string` (trimmed Markdown)
+
+**Rules (Turndown + `turndown-plugin-gfm`):**
+- Options: `headingStyle: 'atx'`, `codeBlockStyle: 'fenced'`, `bulletListMarker: '-'`, `emDelimiter: '*'`, `strongDelimiter: '**'`.
+- `remove(['button', 'svg', 'style', 'script', 'noscript', 'nav', 'meta', 'title'])`.
+- Custom rule **pre**, which overrides the default. For any `PRE`, find the first descendant `CODE`. If there is none, use the `PRE` itself. Language comes from a `language-xxx` class on that `CODE`. Output is fenced: `` ```lang\n<textContent with trailing newlines trimmed>\n``` ``.
+- Custom rule **language label**. An element with no element children, whose trimmed text matches `/^[\w+#-]{1,20}$/` and is equal (case-insensitively) to the language of a `pre code[class*="language-"]` inside one of its ancestors up to 4 levels up, is replaced with `''`. This removes the stray "python" label on Claude web.
+- Custom rule **KaTeX**. An element with class `katex-display` becomes `$$\n<tex>\n$$`. An element with class `katex` (not inside `katex-display`) becomes `$<tex>$`. `<tex>` is the `annotation[encoding="application/x-tex"]` text.
+- Custom rule **list item**, replacing Turndown's default. Use `'- '` for bullets and `'N. '` for ordered items, with a single space. Nested content is indented by the marker's width. Item content is trimmed. Paragraphs inside an item don't add blank lines between items.
+- After conversion, collapse 3+ newlines into 2 and trim.
+
+- [ ] **Step 1: Write the failing test `test/html-to-markdown.test.js`**
+
+```js
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { htmlToMarkdown } = require('../src/core/html-to-markdown');
+
+const read = (f) => fs.readFileSync(path.join(__dirname, 'fixtures', f), 'utf8');
+const CODE = '```python\ndef hello(name):\n    return f"Hello, {name}!"\n```';
+
+function commonChecks(md) {
+  assert.match(md, /^## Pricing comparison$/m);
+  assert.match(md, /Here is a \*\*quick summary\*\* of the three plans, with `inline code` and a \[link\]\(https:\/\/example\.com\)\./);
+  assert.match(md, /^\| Plan \| Price \| Best for \|$/m);
+  assert.match(md, /^\| Free \| \$0 \| Trying the product out for a few days before deciding whether it is worth paying for \|$/m);
+  assert.match(md, /^\| Team \| \$50\/month \| Small teams that need shared workspaces and admin controls \|$/m);
+  assert.match(md, /^### Steps$/m);
+  assert.match(md, /^1\. Copy the reply$/m);
+  assert.match(md, /^2\. Press the shortcut$/m);
+  assert.match(md, /^ {3}- nested bullet one$/m);
+  assert.match(md, /^3\. Done$/m);
+  assert.ok(md.includes(CODE), md);
+  assert.match(md, /^> A short quote line\.$/m);
+  assert.doesNotMatch(md, /Copy code|Copy to clipboard/);
+  assert.doesNotMatch(md, /^python$/m);
+  assert.doesNotMatch(md, /rgb\(|style=|class=/);
+}
+
+test('ChatGPT web selection becomes clean markdown', () => {
+  const md = htmlToMarkdown(read('chatgpt-selection.html'));
+  commonChecks(md);
+  assert.match(md, /Einstein said \$E = mc\^2\$\./);
+});
+
+test('Claude web selection becomes clean markdown', () => {
+  commonChecks(htmlToMarkdown(read('claude-web-selection.html')));
+});
+
+test('plain span HTML becomes plain text', () => {
+  assert.equal(htmlToMarkdown('<meta charset="utf-8"><span>plain</span>'), 'plain');
+});
+```
+
+- [ ] **Step 2: Run `node --test test/html-to-markdown.test.js`.** Expected: FAIL.
+- [ ] **Step 3: Implement `src/core/html-to-markdown.js`** per the rules.
+- [ ] **Step 4: Run `node --test test/html-to-markdown.test.js`.** Expected: all pass.
+- [ ] **Step 5: Commit** with `git add -A && git commit -m "feat(core): convert site html to markdown"`.
+
+---
+
+### Task 5: Terminal drawing → Markdown (`src/core/terminal-repair.js`)
+
+**Files:**
+- Create: `src/core/terminal-repair.js`
+- Test: `test/terminal-repair.test.js`
+
+**Interfaces:**
+- Produces: `repairTerminal(text: string): string`. Markdown blocks are joined by `'\n\n'`, with no trailing newline.
+
+**Algorithm (in order):**
+1. Split into lines and `trimEnd` each one. Drop lines whose trimmed text starts with `✻`. Replace a leading `⏺ ` or `⎿ ` (after any indentation) with two spaces, so columns stay aligned.
+2. Dedent by the minimum indentation of the non-empty lines.
+3. Scan the lines into blocks, checking the rules in this order at each position (blank lines separate blocks):
+   - **Box table:** the trimmed line starts with `┌`. Collect lines through the one starting with `└`. A line starting with `│` is a content line: split it on `│`, drop the first and last (empty) parts, and trim each cell. Lines starting with `├` separate rows. The first row is the header. Inside one row, several content lines merge per column by joining the non-empty parts with a space. If there's no `├` between body rows, use the continuation rule from the open table instead.
+   - **Open table (agy):** the line contains `│`, and the next line's trimmed text matches `/^─[─┼]*$/` and contains `┼`. The header is this line split on `│`, with cells trimmed. Each following line that contains `│` is a row. A row whose first cell is empty is a **continuation**: each of its non-empty cells is appended to the previous row's cell with a space.
+   - Both table types output GFM: `| h1 | h2 |`, then `| --- | --- |`, then `| c1 | c2 |`.
+   - **Quote:** the trimmed line starts with `▎`, or starts with `│` and contains exactly one `│`. Consecutive quote lines become `> ` plus the text after the marker, trimmed, with lines joined by a space.
+   - **List:** the line matches `/^(\s*)([-*•]|\d+[.)])\s+(.*)$/`. Consecutive list lines form one block, and `•` and `*` are written as `-`. Each item keeps its original relative indentation. A non-marker line indented deeper than the current item's marker is a **continuation** and is appended to that item with a space. Items are joined with `'\n'`.
+   - **Code:** a run of consecutive non-empty lines (stopping at any table, quote or list start) where the first line's indentation is ≥ 2 **or** the lines have different indentation. Dedent it by its minimum indentation and wrap it in a plain fence (`` ``` `` then the lines then `` ``` ``).
+   - **Heading:** a single non-empty line, 60 characters or fewer, not ending in `.,:;!?`, with a blank line (or the start) before it and a blank line (or the end) after it. Output `### <text>`.
+   - **Paragraph:** otherwise, consecutive non-empty lines, trimmed and joined with a single space.
+
+- [ ] **Step 1: Write the failing test `test/terminal-repair.test.js`**
+
+```js
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { repairTerminal } = require('../src/core/terminal-repair');
+
+const read = (f) => fs.readFileSync(path.join(__dirname, 'fixtures', f), 'utf8');
+const TABLE = [
+  '| Plan | Price | Best for |',
+  '| --- | --- | --- |',
+  '| Free | $0 | Trying the product out for a few days before deciding whether it is worth paying for |',
+  '| Pro | $20/month | Individuals |',
+  '| Team | $50/month | Small teams that need shared workspaces and admin controls |',
+].join('\n');
+const CODE = '```\ndef hello(name):\n    return f"Hello, {name}!"\n```';
+const TAIL = 'This paragraph is deliberately long so that it has to wrap across more than one line in a normal terminal window, which is exactly the case we need to repair.';
+
+test('repairs a Claude Code screen copy', () => {
+  const expected = [
+    '### Pricing comparison',
+    `Here is a quick summary of the three plans, with inline code and a link. ${TAIL}`,
+    TABLE,
+    '### Steps',
+    '1. Copy the reply\n2. Press the shortcut\n   - nested bullet one\n   - nested bullet two\n3. Done',
+    CODE,
+    '> A short quote line.',
+  ].join('\n\n');
+  assert.equal(repairTerminal(read('claude-code-terminal.txt')), expected);
+});
+
+test('repairs an agy screen copy', () => {
+  const expected = [
+    '### Pricing comparison',
+    `Here is a quick summary of the three plans, with inline code and a link https://example.com. ${TAIL}`,
+    TABLE,
+    '### Steps',
+    '1. Copy the reply\n2. Press the shortcut\n    - nested bullet one\n    - nested bullet two\n3. Done',
+    CODE,
+    '> A short quote line.',
+  ].join('\n\n');
+  assert.equal(repairTerminal(read('agy-terminal.txt')), expected);
+});
+
+test('joins hard-wrapped paragraph lines', () => {
+  assert.equal(repairTerminal('  hello there my\n  friend, how are you.'), 'hello there my friend, how are you.');
+});
+
+test('joins wrapped list items and normalises bullets', () => {
+  assert.equal(repairTerminal('• first item that\n  wraps here\n• second'), '- first item that wraps here\n- second');
+});
+
+test('drops Claude Code status lines', () => {
+  assert.equal(repairTerminal('⏺ Done it.\n\n✻ Baked for 3s · done 12:27 AM'), 'Done it.');
+});
+```
+
+- [ ] **Step 2: Run `node --test test/terminal-repair.test.js`.** Expected: FAIL.
+- [ ] **Step 3: Implement `src/core/terminal-repair.js`** per the algorithm.
+- [ ] **Step 4: Run `node --test test/terminal-repair.test.js`.** Expected: all pass.
+- [ ] **Step 5: Commit** with `git add -A && git commit -m "feat(core): repair terminal-drawn replies into markdown"`.
+
+---
+
+### Task 6: Detection, pipeline and CLI
+
+**Files:**
+- Create: `src/core/detect.js`, `src/core/pipeline.js`, `bin/convert.js`
+- Test: `test/detect.test.js`, `test/pipeline.test.js`, `test/cli.test.js`
+
+**Interfaces:**
+- Consumes: `renderHtml`, `splitPieces`, `htmlToMarkdown`, `repairTerminal` (Tasks 2–5).
+- Produces:
+  - `detectSource({ text?: string, html?: string }): 'ours'|'empty'|'terminal'|'html'|'markdown'`
+  - `prepare({ text?: string, html?: string }): { source, markdown: string, pieces: Piece[], error?: string }`
+  - `buildOutput(piece: Piece, opts?: { medium?: boolean }): { html: string|null, text: string, imageTableMarkdown?: string }`
+  - CLI: `node bin/convert.js [--text FILE] [--html FILE] [--piece ID] [--medium] [--out markdown|html|pieces]`. `--out` defaults to `html`, `--piece` defaults to `all`. `pieces` prints `JSON.stringify(pieces.map(({id,kind,label}) => ({id,kind,label})), null, 2)`. If the piece id is unknown, exit with code 2.
+
+**Rules:**
+- `detectSource`, checked in this order:
+  1. `html` contains `data-clean-paste="1"` → `'ours'`.
+  2. Both trimmed values are empty → `'empty'`.
+  3. `text` matches `/[┌└├┼]|^\s*[⏺▎⎿]/m` → `'terminal'`.
+  4. `html` contains a tag from `h1-h6, p, table, ul, ol, li, pre, code, strong, b, em, a, blockquote` → `'html'`.
+  5. Otherwise → `'markdown'`.
+- `prepare` picks the Markdown by source. For `ours` and `markdown` it's `text`. For `html` it's `htmlToMarkdown(html)`. For `terminal` it's `repairTerminal(text)`. For `empty` it's `''`, with pieces `[]`. If a converter throws, the result is `{ source: 'markdown', markdown: text, pieces: splitPieces(text), error: e.message }`.
+- `buildOutput`:
+  - With `medium` true and `piece.kind === 'table'`, return `{ html: null, text: piece.markdown, imageTableMarkdown: piece.markdown }`.
+  - Otherwise return `{ html: renderHtml(piece.markdown, { tables: medium ? 'text' : 'html' }), text: piece.markdown }`.
+
+- [ ] **Step 1: Write `test/detect.test.js`**
+
+```js
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { detectSource } = require('../src/core/detect');
+
+const read = (f) => fs.readFileSync(path.join(__dirname, 'fixtures', f), 'utf8');
+
+test('recognises our own output', () => {
+  assert.equal(detectSource({ text: '**x**', html: '<div data-clean-paste="1"><strong>x</strong></div>' }), 'ours');
+});
+test('empty clipboard', () => {
+  assert.equal(detectSource({ text: '  \n', html: '' }), 'empty');
+  assert.equal(detectSource({}), 'empty');
+});
+test('terminal drawings', () => {
+  assert.equal(detectSource({ text: read('claude-code-terminal.txt') }), 'terminal');
+  assert.equal(detectSource({ text: read('agy-terminal.txt') }), 'terminal');
+});
+test('terminal wins over html from terminals that also copy html', () => {
+  assert.equal(detectSource({ text: read('claude-code-terminal.txt'), html: '<pre>x</pre>' }), 'terminal');
+});
+test('site html', () => {
+  assert.equal(detectSource({ text: 'whatever', html: read('chatgpt-selection.html') }), 'html');
+  assert.equal(detectSource({ text: 'whatever', html: read('claude-web-selection.html') }), 'html');
+});
+test('markdown text', () => {
+  assert.equal(detectSource({ text: read('source.md'), html: '' }), 'markdown');
+  assert.equal(detectSource({ text: '# Hi', html: '<meta charset="utf-8"><div><span># Hi</span></div>' }), 'markdown');
+});
+```
+
+- [ ] **Step 2: Write `test/pipeline.test.js`**
+
+```js
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { prepare, buildOutput } = require('../src/core/pipeline');
+
+const read = (f) => fs.readFileSync(path.join(__dirname, 'fixtures', f), 'utf8');
+const source = read('source.md');
+
+test('markdown input passes through', () => {
+  const r = prepare({ text: source, html: '' });
+  assert.equal(r.source, 'markdown');
+  assert.equal(r.markdown, source);
+  assert.equal(r.pieces.length, 4);
+});
+test('terminal input is repaired', () => {
+  const r = prepare({ text: read('agy-terminal.txt') });
+  assert.equal(r.source, 'terminal');
+  assert.match(r.markdown, /^\| Plan \| Price \| Best for \|$/m);
+});
+test('html input is converted', () => {
+  const r = prepare({ text: 'ignored', html: read('chatgpt-selection.html') });
+  assert.equal(r.source, 'html');
+  assert.match(r.markdown, /^## Pricing comparison$/m);
+});
+test('empty input', () => {
+  assert.deepEqual(prepare({ text: '', html: '' }), { source: 'empty', markdown: '', pieces: [] });
+});
+test('buildOutput renders html and keeps markdown text', () => {
+  const [all] = prepare({ text: source }).pieces;
+  const out = buildOutput(all);
+  assert.match(out.html, /<table>/);
+  assert.equal(out.text, source);
+});
+test('medium mode turns tables into text inside larger pieces', () => {
+  const [all] = prepare({ text: source }).pieces;
+  const out = buildOutput(all, { medium: true });
+  assert.doesNotMatch(out.html, /<table/);
+  assert.match(out.html, /<pre><code>Plan \| Price/);
+});
+test('medium mode sends a lone table to the image path', () => {
+  const table = prepare({ text: source }).pieces.find((p) => p.kind === 'table');
+  assert.deepEqual(buildOutput(table, { medium: true }), {
+    html: null, text: table.markdown, imageTableMarkdown: table.markdown,
+  });
+});
+```
+
+- [ ] **Step 3: Write `test/cli.test.js`**
+
+```js
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { execFileSync, spawnSync } = require('node:child_process');
+
+const root = path.join(__dirname, '..');
+const run = (args) => execFileSync(process.execPath, ['bin/convert.js', ...args], { cwd: root, encoding: 'utf8' });
+
+test('cli repairs terminal text to markdown', () => {
+  const out = run(['--text', 'test/fixtures/agy-terminal.txt', '--out', 'markdown']);
+  assert.match(out, /^\| Plan \| Price \| Best for \|$/m);
+});
+test('cli lists pieces as json', () => {
+  const pieces = JSON.parse(run(['--text', 'test/fixtures/source.md', '--out', 'pieces']));
+  assert.deepEqual(pieces.map((p) => p.id), ['all', 'table-1', 'section-1', 'code-1']);
+});
+test('cli renders html for a chosen piece', () => {
+  const out = run(['--html', 'test/fixtures/claude-web-selection.html', '--piece', 'table-1']);
+  assert.match(out, /^<div data-clean-paste="1"><table>/);
+});
+test('cli exits 2 for unknown piece', () => {
+  const r = spawnSync(process.execPath, ['bin/convert.js', '--text', 'test/fixtures/source.md', '--piece', 'nope'], { cwd: root });
+  assert.equal(r.status, 2);
+});
+```
+
+- [ ] **Step 4: Run `npm test`.** Expected: the new tests FAIL.
+- [ ] **Step 5: Implement `src/core/detect.js`, `src/core/pipeline.js` and `bin/convert.js`** (with a `#!/usr/bin/env node` shebang).
+- [ ] **Step 6: Run `npm test`.** Expected: all pass.
+- [ ] **Step 7: Commit** with `git add -A && git commit -m "feat(core): detect clipboard source, pipeline and cli"`.
+
+---
+
+### Task 7: App logic: settings, keystroke, paste flow
+
+**Files:**
+- Create: `src/app/settings.js`, `src/app/keystroke.js`, `src/app/paste-flow.js`
+- Test: `test/settings.test.js`, `test/keystroke.test.js`, `test/paste-flow.test.js`
+
+None of these three files may `require('electron')`. Electron objects are passed in.
+
+**Interfaces:**
+- Consumes: `prepare`, `buildOutput` (Task 6).
+- Produces:
+  - `defaultSettings(platform): { shortcut: string, medium: false, openAtLogin: false }`. The shortcut is `'Control+Command+V'` on darwin and `'Control+Alt+Shift+V'` everywhere else.
+  - `loadSettings(dir, platform = process.platform)` reads `<dir>/settings.json` and merges it over the defaults. A missing or corrupt file gives the defaults.
+  - `saveSettings(dir, settings)` writes pretty JSON to `<dir>/settings.json`, creating `dir` if needed.
+  - `pasteCommand(platform): { cmd, args }`. Throws `Error('Unsupported platform: <p>')` on anything other than darwin or win32.
+  - `sendPaste(platform = process.platform, execFileImpl = require('node:child_process').execFile): Promise<void>`. Rejects when the command fails.
+  - `runPasteFlow(deps): Promise<'empty'|'cancelled'|'pasted'|'copied'>`, where deps is `{ clipboard: {readText(), readHTML(), write(data)}, showPicker(pieces, medium) → Promise<{id, medium}|null>, sendPaste() → Promise, renderTableImage(markdown) → Promise<image>, notify(message), settings, saveSettings(settings), platform }`.
+
+**`runPasteFlow` steps:**
+1. Read `text` and `html` and call `prepare`. With no pieces, call `notify('Nothing to paste — copy something first')` and return `'empty'`.
+2. With more than one piece, call `choice = await showPicker(pieces.map(({id,kind,label}) => ({id,kind,label})), settings.medium)`. With one piece, `choice = { id: 'all', medium: settings.medium }`. A `null` choice returns `'cancelled'`.
+3. If `choice.medium !== settings.medium`, call `saveSettings({ ...settings, medium: choice.medium })`.
+4. `out = buildOutput(piece, { medium: choice.medium })`. If `out.imageTableMarkdown`, call `clipboard.write({ image: await renderTableImage(out.imageTableMarkdown), text: out.text })`. Otherwise call `clipboard.write({ html: out.html, text: out.text })`.
+5. `await sendPaste()` and return `'pasted'`. If it rejects, call `notify('Formatted — press Cmd+V to paste')` (`Ctrl+V` when the platform is not darwin) and return `'copied'`.
+
+- [ ] **Step 1: Write `test/settings.test.js`**
+
+```js
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { defaultSettings, loadSettings, saveSettings } = require('../src/app/settings');
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'cp-settings-'));
+
+test('platform defaults', () => {
+  assert.deepEqual(defaultSettings('darwin'), { shortcut: 'Control+Command+V', medium: false, openAtLogin: false });
+  assert.equal(defaultSettings('win32').shortcut, 'Control+Alt+Shift+V');
+});
+test('missing file gives defaults', () => {
+  assert.deepEqual(loadSettings(tmp(), 'darwin'), defaultSettings('darwin'));
+});
+test('round trip', () => {
+  const dir = path.join(tmp(), 'nested');
+  saveSettings(dir, { shortcut: 'Control+Command+V', medium: true, openAtLogin: false });
+  assert.equal(loadSettings(dir, 'darwin').medium, true);
+});
+test('corrupt file gives defaults', () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'settings.json'), '{nope');
+  assert.deepEqual(loadSettings(dir, 'win32'), defaultSettings('win32'));
+});
+```
+
+- [ ] **Step 2: Write `test/keystroke.test.js`**
+
+```js
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { pasteCommand, sendPaste } = require('../src/app/keystroke');
+
+test('mac uses System Events', () => {
+  assert.deepEqual(pasteCommand('darwin'), {
+    cmd: 'osascript',
+    args: ['-e', 'tell application "System Events" to keystroke "v" using command down'],
+  });
+});
+test('windows uses SendKeys', () => {
+  assert.deepEqual(pasteCommand('win32'), {
+    cmd: 'powershell.exe',
+    args: ['-NoProfile', '-NonInteractive', '-Command', '(New-Object -ComObject WScript.Shell).SendKeys("^v")'],
+  });
+});
+test('other platforms throw', () => {
+  assert.throws(() => pasteCommand('linux'), /Unsupported platform: linux/);
+});
+test('sendPaste runs the command and propagates failure', async () => {
+  const calls = [];
+  await sendPaste('darwin', (cmd, args, cb) => { calls.push([cmd, args]); cb(null); });
+  assert.equal(calls[0][0], 'osascript');
+  await assert.rejects(sendPaste('darwin', (c, a, cb) => cb(new Error('not allowed'))), /not allowed/);
+});
+```
+
+- [ ] **Step 3: Write `test/paste-flow.test.js`**
+
+```js
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { runPasteFlow } = require('../src/app/paste-flow');
+
+const source = fs.readFileSync(path.join(__dirname, 'fixtures/source.md'), 'utf8');
+
+function harness({ text = '', html = '', pick = null, medium = false, pasteFails = false } = {}) {
+  const log = { writes: [], notes: [], pickerCalls: [], saved: [], pastes: 0, images: [] };
+  const deps = {
+    clipboard: { readText: () => text, readHTML: () => html, write: (d) => log.writes.push(d) },
+    showPicker: async (pieces, m) => { log.pickerCalls.push([pieces, m]); return pick; },
+    sendPaste: async () => { log.pastes++; if (pasteFails) throw new Error('denied'); },
+    renderTableImage: async (md) => { log.images.push(md); return { fake: 'image' }; },
+    notify: (m) => log.notes.push(m),
+    settings: { shortcut: 'Control+Command+V', medium, openAtLogin: false },
+    saveSettings: (s) => log.saved.push(s),
+    platform: 'darwin',
+  };
+  return { deps, log };
+}
+
+test('empty clipboard notifies and stops', async () => {
+  const { deps, log } = harness();
+  assert.equal(await runPasteFlow(deps), 'empty');
+  assert.match(log.notes[0], /Nothing to paste/);
+  assert.equal(log.writes.length, 0);
+});
+
+test('single piece skips the picker and pastes', async () => {
+  const { deps, log } = harness({ text: 'Some **bold** text' });
+  assert.equal(await runPasteFlow(deps), 'pasted');
+  assert.equal(log.pickerCalls.length, 0);
+  assert.match(log.writes[0].html, /<strong>bold<\/strong>/);
+  assert.equal(log.writes[0].text, 'Some **bold** text');
+  assert.equal(log.pastes, 1);
+});
+
+test('multi piece uses the picker choice', async () => {
+  const { deps, log } = harness({ text: source, pick: { id: 'table-1', medium: false } });
+  assert.equal(await runPasteFlow(deps), 'pasted');
+  assert.deepEqual(log.pickerCalls[0][0].map((p) => p.id), ['all', 'table-1', 'section-1', 'code-1']);
+  assert.equal(log.pickerCalls[0][0][0].markdown, undefined);
+  assert.match(log.writes[0].html, /<table>/);
+  assert.doesNotMatch(log.writes[0].html, /Steps/);
+});
+
+test('cancel does nothing', async () => {
+  const { deps, log } = harness({ text: source, pick: null });
+  assert.equal(await runPasteFlow(deps), 'cancelled');
+  assert.equal(log.writes.length, 0);
+  assert.equal(log.pastes, 0);
+});
+
+test('medium table goes to image and setting is saved', async () => {
+  const { deps, log } = harness({ text: source, pick: { id: 'table-1', medium: true } });
+  assert.equal(await runPasteFlow(deps), 'pasted');
+  assert.ok(log.images[0].startsWith('| Plan |'));
+  assert.deepEqual(log.writes[0].image, { fake: 'image' });
+  assert.equal(log.saved[0].medium, true);
+});
+
+test('paste failure leaves formatted clipboard and tells the user', async () => {
+  const { deps, log } = harness({ text: 'Some **bold** text', pasteFails: true });
+  assert.equal(await runPasteFlow(deps), 'copied');
+  assert.equal(log.writes.length, 1);
+  assert.match(log.notes[0], /press Cmd\+V/);
+});
+```
+
+- [ ] **Step 4: Run `npm test`.** Expected: the new tests FAIL.
+- [ ] **Step 5: Implement the three modules.**
+- [ ] **Step 6: Run `npm test`.** Expected: all pass.
+- [ ] **Step 7: Commit** with `git add -A && git commit -m "feat(app): settings, paste keystroke and paste flow"`.
+
+---
+
+### Task 8: Electron shell: icons, table image, picker, main, self-test
+
+**Files:**
+- Create: `scripts/make-icons.js`, `assets/trayTemplate.png`, `assets/trayTemplate@2x.png`, `assets/tray-win.png`, `build/icon.png` (generated), `src/app/table-image.js`, `src/app/picker/picker.html`, `src/app/picker/picker.js`, `src/app/picker/preload.js`, `src/app/main.js`
+
+**Interfaces:**
+- Consumes: everything in `src/app/*.js` and `src/core/pipeline.js`.
+- Produces:
+  - `renderTableImage(markdown): Promise<Electron.NativeImage>` in `table-image.js`.
+  - The picker preload exposes `window.picker = { onData(cb), choose(id, medium), cancel() }`. IPC channels: `picker:data` (main → renderer, payload `{ pieces: [{id,kind,label}], medium }`), `picker:choose` (renderer → main, `{ id, medium }`) and `picker:cancel`.
+
+**Requirements:**
+- **`scripts/make-icons.js`**: no dependencies; use `node:zlib` to write RGBA PNGs.
+  - Tray template icons are 16×16 and 32×32, black with alpha (a simple clipboard glyph: board outline plus clip). macOS treats `*Template.png` as a template image.
+  - `assets/tray-win.png` is 32×32 dark grey.
+  - `build/icon.png` is 512×512: a rounded square in `#4F46E5` with a white clipboard glyph.
+  - Run it via `npm run icons` and commit the PNGs.
+- **`table-image.js`**:
+  - Create a hidden `BrowserWindow` with `{ show: false, width: 1200, height: 800, webPreferences: { offscreen: false } }` and use `useContentSize`.
+  - Load a `data:text/html` page that holds `renderHtml(markdown)` styled with white background, 15px system-ui font, `border-collapse: collapse`, `1px solid #d0d7de` cell borders, `6px 12px` padding and a `#f6f8fa` header row.
+  - Get the table's bounding rect with `executeJavaScript`, call `capturePage({ x: 0, y: 0, width: ceil(w) + 2, height: ceil(h) + 2 })`, destroy the window and return the image.
+- **Picker window** (created in `main.js`):
+  - Frameless, `width: 460`, height `min(9, n) * 40 + 70`, not resizable, `alwaysOnTop`, `skipTaskbar`, `show: false`, `contextIsolation: true`, `nodeIntegration: false`, with the preload set.
+  - Centre it on the display nearest `screen.getCursorScreenPoint()`.
+  - Rows show `1`–`9` hints. ↑/↓ move the selection. Enter, a click or a digit chooses. `M` toggles Medium mode, and the footer shows its state. Esc or losing focus (`blur`) cancels.
+  - Light and dark styles come from `prefers-color-scheme`.
+  - `showPicker` returns a Promise that settles once per show.
+- **`main.js`**:
+  - `app.requestSingleInstanceLock()`, and quit if the lock isn't granted.
+  - On macOS: `app.dock?.hide()`. If `systemPreferences.isTrustedAccessibilityClient(false)` is false, call it with `true` once to prompt.
+  - Settings load from `app.getPath('userData')`. `app.setLoginItemSettings({ openAtLogin })` follows the setting.
+  - Tray: `assets/trayTemplate.png` on macOS and `assets/tray-win.png` on Windows. Tooltip `Clean Paste`. The menu has:
+    - `Paste formatted (<shortcut>)`
+    - a separator
+    - a checkbox `Tables as images (Medium)`
+    - a checkbox `Open at login`
+    - a separator
+    - `How to use…`: a `dialog.showMessageBox` with the 4 usage steps from the README
+    - `Quit`
+  - The global shortcut is registered with `globalShortcut.register(settings.shortcut, trigger)`. If that fails, notify `Shortcut <x> is taken by another app. Use the tray menu instead.`
+  - `trigger` runs:
+    1. Ignore the trigger if a flow is already running.
+    2. Run `runPasteFlow` with the real clipboard, `showPicker` and `renderTableImage`, `notify` via `new Notification({ title: 'Clean Paste', body })`, settings and save, and `platform: process.platform`.
+    3. Its `sendPaste` wrapper: unregister the shortcut. If the picker was shown, hide it, call `app.hide()` on macOS, and wait 150 ms. Then wait 300 ms so the user can release the modifier keys, call `keystroke.sendPaste()`, and re-register the shortcut after 400 ms (in a `finally`).
+    4. Any thrown error is notified with its message and the flow is released.
+- **Self-test mode:** `electron . --self-test <file>` creates no tray and registers no shortcut.
+  - It writes the file's text to the clipboard with `clipboard.writeText` and runs `runPasteFlow` with `showPicker` resolving `{ id: 'all', medium: false }` and `sendPaste` resolving immediately.
+  - It checks that `clipboard.readHTML()` contains `data-clean-paste="1"` and `<table>`.
+  - It then calls `renderTableImage` on the first table piece and checks that `getSize()` has both dimensions above 0.
+  - It prints `SELFTEST OK html=<len> image=<w>x<h>` and calls `app.exit(0)`. On failure it prints `SELFTEST FAIL <reason>` and calls `app.exit(1)`.
+
+- [ ] **Step 1: Write `scripts/make-icons.js`, run `npm run icons`, and check the 4 PNGs exist.**
+- [ ] **Step 2: Implement `table-image.js`, the picker files and `main.js`.**
+- [ ] **Step 3: Run `npm test`.** Expected: all pass, with no regressions.
+- [ ] **Step 4: Run `npm run self-test`.** Expected: stdout contains `SELFTEST OK html=` and the exit code is 0.
+- [ ] **Step 5: Commit** with `git add -A && git commit -m "feat(app): tray app, picker window and table images"`.
+
+---
+
+### Task 9: Packaging and README
+
+**Files:**
+- Modify: `package.json` (add a `"build"` section)
+- Create: `README.md`
+
+**Requirements:**
+- `package.json` `"build"` section:
+
+```json
+{
+  "appId": "com.akshatgg.cleanpaste",
+  "productName": "Clean Paste",
+  "directories": { "output": "dist" },
+  "files": ["src/**/*", "assets/**/*", "package.json"],
+  "mac": {
+    "category": "public.app-category.productivity",
+    "target": [{ "target": "dmg", "arch": ["arm64", "x64"] }, { "target": "zip", "arch": ["arm64", "x64"] }],
+    "icon": "build/icon.png",
+    "extendInfo": { "LSUIElement": true }
+  },
+  "win": {
+    "target": [{ "target": "nsis", "arch": ["x64"] }],
+    "icon": "build/icon.png",
+    "signAndEditExecutable": false
+  },
+  "nsis": { "oneClick": true, "perMachine": false }
+}
+```
+
+- `README.md` (plain, friendly English) covers:
+  1. What it does: one paragraph.
+  2. Install on Mac. Open the dmg and drag the app to Applications. The app is unsigned, so the first launch is right-click → Open. Then allow it under System Settings → Privacy & Security → Accessibility, which is needed to press Cmd+V for you.
+  3. Install on Windows. Run the installer. If SmartScreen appears, choose More info → Run anyway.
+  4. How to use:
+     - Copy with `/copy` in Claude Code or agy, or the Copy button on ChatGPT or Claude. Mouse selection works too.
+     - Press `Ctrl+Cmd+V` on Mac or `Ctrl+Alt+Shift+V` on Windows.
+     - Pick a piece, or press Enter for the whole reply.
+     - Medium mode.
+  5. Accuracy table, the same as the spec.
+  6. Changing the shortcut: edit `settings.json` in the app data folder (give the macOS and Windows paths) and restart.
+  7. Developing: `npm install`, `npm test`, `npm start`, `npm run self-test`, `npm run dist:mac`, `npm run dist:win`, and `node bin/convert.js --help`-style usage examples.
+- [ ] **Step 1: Add the build config and write the README.**
+- [ ] **Step 2: Run `npm run dist:mac`.** Expected: `dist/` contains `Clean Paste-0.1.0-arm64.dmg` and the x64 dmg.
+- [ ] **Step 3: Run `npm run dist:win`.** Expected: `dist/Clean Paste Setup 0.1.0.exe`. If it fails because Wine is missing, record the exact error in the README under "Building for Windows" and say it must be built on a Windows machine with `npm run dist:win`.
+- [ ] **Step 4: Run `npm test`** one final time. Expected: all pass.
+- [ ] **Step 5: Commit** with `git add -A && git commit -m "build: packaging for mac and windows, readme"`.
