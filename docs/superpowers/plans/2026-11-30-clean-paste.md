@@ -867,6 +867,79 @@ test('paste failure leaves formatted clipboard and tells the user', async () => 
   - It then calls `renderTableImage` on the first table piece and checks that `getSize()` has both dimensions above 0.
   - It prints `SELFTEST OK html=<len> image=<w>x<h>` and calls `app.exit(0)`. On failure it prints `SELFTEST FAIL <reason>` and calls `app.exit(1)`.
 
+#### Task 8 review fix: Electron 45 async clipboard (BLOCKER)
+
+The pinned Electron (45) changed its clipboard to a W3C-style async API. `clipboard.readText(): Promise<string>`, `clipboard.read(): Promise<ClipboardItem[]>`, `clipboard.write(items: ClipboardItem[]): Promise<void>`, `clipboard.writeText(text): Promise<void>`. **`readHTML` and `write({html,text,image})` no longer exist.** `ClipboardItem` is exported from `require('electron')`; its constructor takes `Record<mime, string | Blob>` and items expose `.types` and `getType(mime) → Promise<Blob>`.
+
+- Create `src/app/clipboard-adapter.js` exporting `createClipboardAdapter(electronClipboard, ClipboardItemClass)`. It returns `{ readText, readHTML, write, writeText }`, all async:
+  - `readText()` → `electronClipboard.readText()`.
+  - `readHTML()` → first item from `read()` whose `types` include `'text/html'`, `(await item.getType('text/html')).text()`. Returns `''` when there is none or when `read()` rejects.
+  - `write({ html, text, image })` → one `new ClipboardItemClass(record)` written with `electronClipboard.write([item])`. `text` → `'text/plain'` string, `html` → `'text/html'` string, `image` (NativeImage) → `'image/png'`: `new Blob([image.toPNG()], { type: 'image/png' })`. Only keys whose value was given are included.
+  - `writeText(t)` → `electronClipboard.writeText(t)`.
+- `paste-flow.js` must `await` `clipboard.readText()`, `clipboard.readHTML()` and `clipboard.write(...)`. The existing sync fakes keep working, because `await` on a plain value is fine.
+- `main.js` (both the real flow and self-test) passes `createClipboardAdapter(clipboard, ClipboardItem)` instead of the raw `clipboard`, and self-test uses `await adapter.writeText(...)` / `await adapter.readHTML()`.
+- Test `test/clipboard-adapter.test.js` (verbatim):
+
+```js
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createClipboardAdapter } = require('../src/app/clipboard-adapter');
+
+class FakeItem {
+  constructor(rec) { this.rec = rec; this.types = Object.keys(rec); }
+  async getType(t) {
+    if (!(t in this.rec)) throw new Error('missing ' + t);
+    const v = this.rec[t];
+    return typeof v === 'string' ? new Blob([v], { type: t }) : v;
+  }
+}
+function fake(items = [], { readFails = false } = {}) {
+  const state = { written: null, text: null };
+  return {
+    state,
+    readText: async () => 'plain',
+    read: async () => { if (readFails) throw new Error('boom'); return items; },
+    write: async (arr) => { state.written = arr; },
+    writeText: async (t) => { state.text = t; },
+  };
+}
+
+test('readHTML returns the text/html payload', async () => {
+  const a = createClipboardAdapter(fake([new FakeItem({ 'text/plain': 'x', 'text/html': '<p>x</p>' })]), FakeItem);
+  assert.equal(await a.readHTML(), '<p>x</p>');
+  assert.equal(await a.readText(), 'plain');
+});
+test('readHTML is empty when there is no html or read fails', async () => {
+  assert.equal(await createClipboardAdapter(fake([new FakeItem({ 'text/plain': 'x' })]), FakeItem).readHTML(), '');
+  assert.equal(await createClipboardAdapter(fake([], { readFails: true }), FakeItem).readHTML(), '');
+});
+test('write puts html and text in one item', async () => {
+  const cb = fake();
+  await createClipboardAdapter(cb, FakeItem).write({ html: '<p>x</p>', text: 'x' });
+  assert.equal(cb.state.written.length, 1);
+  const [item] = cb.state.written;
+  assert.deepEqual([...item.types].sort(), ['text/html', 'text/plain']);
+  assert.equal(await (await item.getType('text/html')).text(), '<p>x</p>');
+});
+test('write image only as png', async () => {
+  const cb = fake();
+  await createClipboardAdapter(cb, FakeItem).write({ image: { toPNG: () => Buffer.from([1, 2, 3]) } });
+  const [item] = cb.state.written;
+  assert.deepEqual(item.types, ['image/png']);
+  const blob = await item.getType('image/png');
+  assert.equal(blob.type, 'image/png');
+  assert.deepEqual([...new Uint8Array(await blob.arrayBuffer())], [1, 2, 3]);
+});
+test('writeText delegates', async () => {
+  const cb = fake();
+  await createClipboardAdapter(cb, FakeItem).writeText('hi');
+  assert.equal(cb.state.text, 'hi');
+});
+```
+
+- After the fix, `npm run self-test` must print `SELFTEST OK …` and exit 0. Also check on macOS with `osascript -e 'the clipboard as «class HTML»' | head -c 200` right after self-test: it should show hex-encoded HTML, which proves the `public.html` flavour was written.
+
 - [ ] **Step 1: Write `scripts/make-icons.js`, run `npm run icons`, and check the 4 PNGs exist.**
 - [ ] **Step 2: Implement `table-image.js`, the picker files and `main.js`.**
 - [ ] **Step 3: Run `npm test`.** Expected: all pass, with no regressions.
