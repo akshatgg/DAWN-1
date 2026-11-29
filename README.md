@@ -1,0 +1,104 @@
+# Clean Paste
+
+Clean Paste is a lightweight macOS menu bar and Windows system tray app that turns AI answers on your clipboard—whether copied as Markdown, web selection HTML, or terminal box-drawn text—into clean, semantic rich text that pastes cleanly into Notion, Confluence, and Medium.
+
+## Install on Mac
+
+1. Open the `.dmg` (`Clean Paste-0.1.0-arm64.dmg` for Apple Silicon or `Clean Paste-0.1.0.dmg` for Intel) and drag **Clean Paste** to **Applications**.
+2. The app is unsigned. Open it once from Applications, then open **System Settings → Privacy & Security** and click **Open Anyway** (right-click → Open no longer bypasses Gatekeeper on macOS 15+).
+3. Allow Clean Paste under **System Settings → Privacy & Security → Accessibility**, and accept the **Automation → System Events** prompt when asked. Both permissions are required so Clean Paste can press `Cmd+V` for you after formatting the clipboard.
+4. After installing a new build, you may need to re-grant **Accessibility** permission in System Settings.
+
+## Install on Windows
+
+1. Run `Clean Paste Setup 0.1.0.exe`.
+2. If Windows SmartScreen appears, click **More info** → **Run anyway**.
+
+## How to use
+
+1. **Copy an AI answer** using `/copy` in Claude Code or `agy`, the Copy button in ChatGPT or Claude on the web, or normal mouse selection from a terminal or browser.
+2. **Paste formatted** in Notion, Confluence, or Medium by pressing `Ctrl+Cmd+V` on Mac or `Ctrl+Alt+Shift+V` on Windows (normal `Cmd+V` / `Ctrl+V` is unchanged). You can also trigger **Paste formatted** from the tray menu.
+3. **Pick a piece** if the answer has multiple parts (such as tables, sections, or code blocks): use the arrow keys or `1`–`9` to select a piece, press `Enter` for the highlighted row (defaulting to *Whole reply*), or press `Esc` to cancel. Single-piece replies skip the picker and paste immediately.
+4. **Medium mode**: Medium does not support HTML tables. Toggle **Tables as images (Medium)** in the tray menu or press `M` inside the picker (your choice is remembered):
+   - Picking a single table pastes it as a **PNG image**, which Medium accepts.
+   - Any other piece converts tables into aligned monospace code blocks.
+
+## Accuracy
+
+Using `/copy` or web Copy buttons gives exact results, while mouse selection in a terminal is best effort because links, bold styling, and heading levels are already lost on screen.
+
+| Clipboard content | Path | Accuracy |
+|---|---|---|
+| Markdown (`/copy`, Copy buttons) | used as-is | exact |
+| Web selection HTML | HTML → Markdown (Turndown) with site junk stripped | high |
+| Terminal drawing | heuristic repair → Markdown | best effort; links, bold and heading levels are already lost on screen |
+| Our own output (re-paste) | read the Markdown text flavour | exact |
+
+## Changing the shortcut
+
+Clean Paste stores its settings in `settings.json` inside the app data folder:
+
+- **macOS:** `~/Library/Application Support/Clean Paste/settings.json`
+- **Windows:** `%APPDATA%\Clean Paste\settings.json`
+
+Edit the `"shortcut"` value using an Electron accelerator string (default is `"Control+Command+V"` on macOS and `"Control+Alt+Shift+V"` on Windows) and restart Clean Paste.
+
+## Developing
+
+```sh
+# Install dependencies
+npm install
+
+# Run unit tests
+npm test
+
+# Start the tray app locally
+npm start
+
+# Run the headless Electron clipboard & table-image self-test
+npm run self-test
+
+# Build macOS DMG and ZIP packages (arm64 + x64)
+npm run dist:mac
+
+# Build Windows NSIS installer (x64)
+npm run dist:win
+```
+
+### Building for Windows
+
+Building the Windows NSIS installer (`Clean Paste Setup 0.1.0.exe`) on this Apple Silicon Mac failed because `electron-builder`'s bundled `makensis` binary cannot be executed on this host:
+
+```text
+⨯ Cannot spawn /Users/akshat/Library/Caches/electron-builder/nsis-3.0.4.1/nsis-3.0.4.1-1mx3n/mac/makensis: Error: spawn Unknown system error -86
+```
+
+The Windows installer must be built on a Windows machine with:
+
+```sh
+npm run dist:win
+```
+
+### CLI converter (`bin/convert.js`)
+
+You can inspect and test conversions directly from the terminal without running Electron:
+
+```sh
+# Show all CLI flags
+node bin/convert.js --help
+
+# Convert a Markdown or terminal-captured file to clean HTML
+node bin/convert.js --text test/fixtures/source.md
+
+# Repair a terminal capture and print normalized Markdown
+node bin/convert.js --text test/fixtures/claude-code-terminal.txt --out markdown
+
+# List pickable pieces as JSON
+node bin/convert.js --text test/fixtures/source.md --out pieces
+
+# Render a specific piece in Medium mode (tables as aligned code blocks)
+node bin/convert.js --text test/fixtures/source.md --piece section-1 --medium
+
+# Convert an HTML selection file
+node bin/convert.js --html test/fixtures/chatgpt-selection.html --out markdown
+```
