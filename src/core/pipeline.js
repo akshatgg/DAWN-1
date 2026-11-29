@@ -12,7 +12,7 @@ const { renderHtml } = require('./render');
  * @returns {{ source: string, markdown: string, pieces: Array<object>, error?: string }}
  */
 function prepare(input = {}) {
-  const text = typeof input.text === 'string' ? input.text : '';
+  const text = typeof input.text === 'string' ? input.text.replace(/\r\n?/g, '\n') : '';
   const html = typeof input.html === 'string' ? input.html : '';
   const source = detectSource({ text, html });
 

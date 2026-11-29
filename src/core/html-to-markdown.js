@@ -106,6 +106,63 @@ function fenceFor(code) {
 }
 
 /**
+ * Normalise an element's inline `style` attribute by stripping whitespace and lowercasing.
+ * @param {Element} node
+ * @returns {string}
+ */
+function normaliseInlineStyle(node) {
+  const raw = (node && node.getAttribute && node.getAttribute('style')) || '';
+  return raw.replace(/\s+/g, '').toLowerCase();
+}
+
+/**
+ * Collapse runs of 3+ newlines outside fenced code blocks down to `\n\n`.
+ * @param {string} markdown
+ * @returns {string}
+ */
+function collapseBlankLinesOutsideFences(markdown) {
+  const lines = markdown.split('\n');
+  const out = [];
+  let fenceChar = null;
+  let fenceLen = 0;
+  let emptyRun = 0;
+
+  for (const line of lines) {
+    if (fenceChar) {
+      out.push(line);
+      const closeMatch = line.match(/^[ \t]*([`~]{3,})[ \t]*$/);
+      if (closeMatch && closeMatch[1][0] === fenceChar && closeMatch[1].length >= fenceLen) {
+        fenceChar = null;
+        fenceLen = 0;
+        emptyRun = 0;
+      }
+      continue;
+    }
+
+    const openMatch = line.match(/^[ \t]*(`{3,}|~{3,})(.*)$/);
+    if (openMatch && !(openMatch[1][0] === '`' && openMatch[2].includes('`'))) {
+      fenceChar = openMatch[1][0];
+      fenceLen = openMatch[1].length;
+      emptyRun = 0;
+      out.push(line);
+      continue;
+    }
+
+    if (line === '') {
+      emptyRun += 1;
+      if (emptyRun <= 1) {
+        out.push(line);
+      }
+    } else {
+      emptyRun = 0;
+      out.push(line);
+    }
+  }
+
+  return out.join('\n');
+}
+
+/**
  * Create a configured TurndownService instance for AI web selection HTML.
  * @returns {TurndownService}
  */
@@ -120,6 +177,66 @@ function createTurndown() {
 
   service.use(gfm);
   service.remove(REMOVED_TAGS);
+
+  service.addRule('tableCell', {
+    filter: ['th', 'td'],
+    replacement(content, node) {
+      const siblings =
+        node.parentNode && node.parentNode.children
+          ? Array.from(node.parentNode.children).filter(
+              (child) => child.nodeName === 'TD' || child.nodeName === 'TH'
+            )
+          : [];
+      const index = siblings.indexOf(node);
+      const prefix = index <= 0 ? '| ' : ' ';
+      const cleaned = content.trim().replace(/\n+/g, ' ').replace(/\|/g, '\\|');
+      return `${prefix}${cleaned} |`;
+    },
+  });
+
+  service.addRule('docsBoldWrapper', {
+    filter(node) {
+      if (node.nodeName !== 'B' && node.nodeName !== 'STRONG') {
+        return false;
+      }
+      const id = (node.getAttribute && node.getAttribute('id')) || '';
+      const style = normaliseInlineStyle(node);
+      return (
+        id.startsWith('docs-internal-guid') ||
+        /(?:^|;)font-weight:normal(?:;|$)/.test(style)
+      );
+    },
+    replacement(content) {
+      return content;
+    },
+  });
+
+  service.addRule('styledSpan', {
+    filter(node) {
+      if (node.nodeName !== 'SPAN') {
+        return false;
+      }
+      const style = normaliseInlineStyle(node);
+      return (
+        /(?:^|;)font-weight:(?:700|bold)(?:;|$)/.test(style) ||
+        /(?:^|;)font-style:italic(?:;|$)/.test(style)
+      );
+    },
+    replacement(content, node) {
+      if (!content.trim()) {
+        return content;
+      }
+      const style = normaliseInlineStyle(node);
+      let result = content;
+      if (/(?:^|;)font-style:italic(?:;|$)/.test(style)) {
+        result = `*${result}*`;
+      }
+      if (/(?:^|;)font-weight:(?:700|bold)(?:;|$)/.test(style)) {
+        result = `**${result}**`;
+      }
+      return result;
+    },
+  });
 
   service.addRule('pre', {
     filter: 'pre',
@@ -219,10 +336,7 @@ function htmlToMarkdown(html) {
   if (typeof html !== 'string' || html.trim() === '') {
     return '';
   }
-  return turndownService
-    .turndown(html)
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  return collapseBlankLinesOutsideFences(turndownService.turndown(html)).trim();
 }
 
 module.exports = { htmlToMarkdown };

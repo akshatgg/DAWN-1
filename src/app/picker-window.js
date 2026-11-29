@@ -17,6 +17,7 @@ function createPickerController() {
   let pendingResolve = null;
   let shownAt = 0;
   let isQuitting = false;
+  let focusTimer = null;
 
   const win = new BrowserWindow({
     width: PICKER_WIDTH,
@@ -33,9 +34,15 @@ function createPickerController() {
     },
   });
 
+  win.webContents.on('will-navigate', (event) => {
+    event.preventDefault();
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
   const readyPromise = win.loadFile(path.join(__dirname, 'picker', 'picker.html'));
 
   function cancelActive() {
+    clearTimeout(focusTimer);
     if (!pendingResolve) return;
     const resolve = pendingResolve;
     pendingResolve = null;
@@ -65,6 +72,7 @@ function createPickerController() {
     if (win.isDestroyed() || event.sender !== win.webContents || !pendingResolve) {
       return;
     }
+    clearTimeout(focusTimer);
     const resolve = pendingResolve;
     pendingResolve = null;
     win.hide();
@@ -113,6 +121,12 @@ function createPickerController() {
       shownAt = Date.now();
       win.show();
       win.focus();
+      clearTimeout(focusTimer);
+      focusTimer = setTimeout(() => {
+        if (pendingResolve && !win.isDestroyed() && !win.isFocused()) {
+          cancelActive();
+        }
+      }, BLUR_GRACE_MS);
     });
   }
 
@@ -120,6 +134,7 @@ function createPickerController() {
     show,
     markQuitting() {
       isQuitting = true;
+      clearTimeout(focusTimer);
     },
     window: win,
   };

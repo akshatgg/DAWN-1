@@ -35,3 +35,17 @@ test('markdown text', () => {
   assert.equal(detectSource({ text: read('source.md'), html: '' }), 'markdown');
   assert.equal(detectSource({ text: '# Hi', html: '<meta charset="utf-8"><div><span># Hi</span></div>' }), 'markdown');
 });
+
+test('web html with a tree code block stays html', () => {
+  assert.equal(detectSource({ text: 'Layout\nsrc/\n├── core/', html: '<p>Layout</p><pre><code>src/\n├── core/</code></pre>' }), 'html');
+});
+test('tilde fences and fences inside lists are ignored', () => {
+  assert.equal(detectSource({ text: '## Tree\n\n~~~\nsrc\n├── a.js\n~~~' }), 'markdown');
+  assert.equal(detectSource({ text: '1. Layout:\n   ```\n   src\n   └── a.js\n   ```' }), 'markdown');
+});
+test('windows claude code marker is terminal', () => {
+  assert.equal(detectSource({ text: '● Done it.\n  more text here' }), 'terminal');
+});
+test('terminal copy whose first line has no indent is terminal', () => {
+  assert.equal(detectSource({ text: 'Steps\n\n  1. One\n      • two' }), 'terminal');
+});

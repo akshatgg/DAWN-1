@@ -106,9 +106,13 @@ function saveAndSyncSettings(nextSettings) {
 
 function registerConfiguredShortcut() {
   if (isQuitting || !currentSettings) return false;
-  return globalShortcut.register(currentSettings.shortcut, () => {
-    triggerPaste({ fromTray: false });
-  });
+  try {
+    return globalShortcut.register(currentSettings.shortcut, () => {
+      triggerPaste({ fromTray: false });
+    });
+  } catch {
+    return false;
+  }
 }
 
 async function triggerPaste({ fromTray = false } = {}) {
@@ -129,7 +133,12 @@ async function triggerPaste({ fromTray = false } = {}) {
           throw new Error('Tray menu took focus on Windows');
         }
 
-        const wasRegistered = globalShortcut.isRegistered(currentSettings.shortcut);
+        let wasRegistered = false;
+        try {
+          wasRegistered = globalShortcut.isRegistered(currentSettings.shortcut);
+        } catch {
+          wasRegistered = false;
+        }
         if (wasRegistered) {
           globalShortcut.unregister(currentSettings.shortcut);
         }
@@ -213,34 +222,46 @@ async function runSelfTest(filePath) {
   }
 }
 
+function handleQuitting() {
+  isQuitting = true;
+  clearTimeout(shortcutTimer);
+  picker?.markQuitting();
+}
+
 function initApp() {
   if (!app.requestSingleInstanceLock()) {
     app.quit();
     return;
   }
 
+  app.on('second-instance', () => {
+    notify('Clean Paste is already running — use the menu bar / tray icon.');
+  });
+
   if (process.platform === 'darwin') {
     app.dock?.hide();
   }
 
-  app.on('before-quit', () => {
-    isQuitting = true;
-    clearTimeout(shortcutTimer);
-    picker?.markQuitting();
-  });
+  app.on('before-quit', handleQuitting);
+  app.on('session-end', handleQuitting);
 
   app.on('will-quit', () => {
     globalShortcut.unregisterAll();
   });
 
   app.whenReady().then(() => {
-    if (process.platform === 'darwin' && !systemPreferences.isTrustedAccessibilityClient(false)) {
-      systemPreferences.isTrustedAccessibilityClient(true);
-    }
-
     userDataDir = app.getPath('userData');
     currentSettings = settingsStore.loadSettings(userDataDir);
     app.setLoginItemSettings({ openAtLogin: currentSettings.openAtLogin });
+
+    if (
+      process.platform === 'darwin' &&
+      !currentSettings.accessibilityPrompted &&
+      !systemPreferences.isTrustedAccessibilityClient(false)
+    ) {
+      systemPreferences.isTrustedAccessibilityClient(true);
+      saveAndSyncSettings({ ...currentSettings, accessibilityPrompted: true });
+    }
 
     picker = createPickerController();
 
@@ -248,6 +269,9 @@ function initApp() {
     const iconPath = path.join(__dirname, '..', '..', 'assets', iconName);
     tray = new Tray(iconPath);
     tray.setToolTip('Clean Paste');
+    if (process.platform === 'win32') {
+      tray.on('click', () => tray.popUpContextMenu());
+    }
     rebuildTrayMenu();
 
     if (!registerConfiguredShortcut()) {

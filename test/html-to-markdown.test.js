@@ -46,3 +46,15 @@ test('language-label rule keeps real words that equal the language', () => {
   assert.ok(md.includes('```python\nx=1\n```'));
   assert.doesNotMatch(md, /^python$/m);
 });
+
+test('pipes inside html table cells are escaped', () => {
+  const md = htmlToMarkdown('<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td><code>a | b</code></td><td>x|y</td></tr></tbody></table>');
+  assert.match(md, /^\| `a \\\| b` \| x\\\|y \|$/m);
+});
+test('google docs wrapper does not add stray bold', () => {
+  const md = htmlToMarkdown('<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-abc"><p dir="ltr"><span style="font-weight:700;">Bold</span><span> plain </span><span style="font-style:italic;">it</span></p></b>');
+  assert.equal(md, '**Bold** plain *it*');
+});
+test('blank lines inside code blocks survive', () => {
+  assert.equal(htmlToMarkdown('<pre><code>a\n\n\n\nb</code></pre>'), '```\na\n\n\n\nb\n```');
+});

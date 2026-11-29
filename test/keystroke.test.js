@@ -3,12 +3,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { pasteCommand, sendPaste } = require('../src/app/keystroke');
 
-test('mac waits for modifiers to be released, then sends Cmd+V via System Events', () => {
+test('mac waits for modifiers to be released, then posts Cmd+V key events', () => {
   assert.deepEqual(pasteCommand('darwin'), {
     cmd: 'osascript',
     args: [
       '-l', 'JavaScript', '-e',
-      'ObjC.import("CoreGraphics"); for (let i = 0; i < 100 && ($.CGEventSourceFlagsState(1) & 0x1E0000); i++) delay(0.02); Application("System Events").keystroke("v", { using: "command down" });',
+      'ObjC.import("CoreGraphics"); for (let i = 0; i < 100 && ($.CGEventSourceFlagsState(1) & 0x1E0000); i++) delay(0.02); const s = $.CGEventSourceCreate(1); for (const down of [true, false]) { const e = $.CGEventCreateKeyboardEvent(s, 9, down); $.CGEventSetFlags(e, 0x100000); $.CGEventPost(0, e); }',
     ],
   });
 });

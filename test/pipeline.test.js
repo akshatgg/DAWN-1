@@ -45,3 +45,13 @@ test('medium mode sends a lone table to the image path', () => {
     html: null, text: table.markdown, imageTableMarkdown: table.markdown,
   });
 });
+
+test('CRLF text is normalised and does not duplicate pieces', () => {
+  const r = prepare({ text: '# Title\r\n\r\nBody' });
+  assert.equal(r.markdown, '# Title\n\nBody');
+  assert.deepEqual(r.pieces.map((p) => p.id), ['all']);
+});
+test('a lone table in medium mode goes to the image path', () => {
+  const [all] = prepare({ text: '| A | B |\n|---|---|\n| 1 | 2 |' }).pieces;
+  assert.ok(buildOutput(all, { medium: true }).imageTableMarkdown);
+});

@@ -55,3 +55,15 @@ test('numbers tables and truncates long headers', () => {
     'Code: text (1 line)',
   ]);
 });
+
+test('a lone table is one piece of kind table', () => {
+  const pieces = splitPieces('| A | B |\n|---|---|\n| 1 | 2 |\n');
+  assert.deepEqual(pieces.map((p) => [p.id, p.kind]), [['all', 'table']]);
+});
+test('a lone code block is one piece of kind code', () => {
+  assert.deepEqual(splitPieces('```js\nx\n```').map((p) => [p.id, p.kind]), [['all', 'code']]);
+});
+test('labels are plain text', () => {
+  const s = splitPieces('# Intro\n\nx\n\n## The `render()` **function**\n\ny').find((p) => p.kind === 'section');
+  assert.equal(s.label, 'Section: The render() function');
+});

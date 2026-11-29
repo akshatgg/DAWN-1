@@ -58,3 +58,12 @@ test("tables: 'text' renders tables as preformatted text", () => {
   assert.ok(html.includes('<pre><code>A | Bee\n--+----\n1 | 2</code></pre>'), html);
   assert.ok(html.includes('<p>Intro</p>'));
 });
+
+test('unsafe link and image urls are dropped', () => {
+  const html = renderHtml('[x](javascript:alert(1)) [y](https://ok.com) ![pic](javascript:z) [m](mailto:a@b.c)');
+  assert.doesNotMatch(html, /javascript:/);
+  assert.match(html, /<a href="https:\/\/ok\.com">y<\/a>/);
+  assert.match(html, /<a href="mailto:a@b\.c">m<\/a>/);
+  assert.match(html, />x /);
+  assert.match(html, /pic/);
+});

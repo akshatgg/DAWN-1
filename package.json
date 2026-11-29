@@ -13,7 +13,8 @@
     "self-test": "electron . --self-test test/fixtures/source.md",
     "icons": "node scripts/make-icons.js",
     "dist:mac": "electron-builder --mac",
-    "dist:win": "electron-builder --win"
+    "dist:win": "electron-builder --win zip --x64",
+    "dist:win-installer": "electron-builder --win nsis --x64"
   },
   "engines": {
     "node": ">=20"
@@ -59,14 +60,19 @@
       ],
       "icon": "build/icon.png",
       "extendInfo": {
-        "LSUIElement": true,
-        "NSAppleEventsUsageDescription": "Clean Paste presses Cmd+V for you after formatting."
+        "LSUIElement": true
       }
     },
     "win": {
       "target": [
         {
           "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
           "arch": [
             "x64"
           ]

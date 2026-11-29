@@ -55,10 +55,36 @@ function tableToText(tableMarkdown) {
   return lines.join('\n');
 }
 
+const SAFE_URL_RE = /^(https?:|mailto:|#|\/)/i;
+
+/**
+ * Render inline tokens (or fallback text) as plain escaped text when a link/image URL is unsafe.
+ * @param {object} parser
+ * @param {Array<object> | undefined} tokens
+ * @param {string | undefined} fallback
+ * @returns {string}
+ */
+function renderSafeFallbackText(parser, tokens, fallback) {
+  const plain = tokens ? parser.parseInline(tokens, parser.textRenderer) : fallback || '';
+  return escapeHtml(plain);
+}
+
 function createRenderer(tablesMode) {
   const renderer = {
     html({ text }) {
       return escapeHtml(text);
+    },
+    link({ href, text, tokens }) {
+      if (!SAFE_URL_RE.test(String(href || '').trim())) {
+        return renderSafeFallbackText(this.parser, tokens, text);
+      }
+      return false;
+    },
+    image({ href, text, tokens }) {
+      if (!SAFE_URL_RE.test(String(href || '').trim())) {
+        return renderSafeFallbackText(this.parser, tokens, text);
+      }
+      return false;
     },
     code({ text, lang, escaped }) {
       const langString = (lang || '').trim().match(/^\S+/)?.[0];

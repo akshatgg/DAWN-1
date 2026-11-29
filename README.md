@@ -6,13 +6,14 @@ Clean Paste is a lightweight macOS menu bar and Windows system tray app that tur
 
 1. Open the `.dmg` (`Clean Paste-0.1.0-arm64.dmg` for Apple Silicon or `Clean Paste-0.1.0.dmg` for Intel) and drag **Clean Paste** to **Applications**.
 2. The app is unsigned. Open it once from Applications, then open **System Settings → Privacy & Security** and click **Open Anyway** (right-click → Open no longer bypasses Gatekeeper on macOS 15+).
-3. Allow Clean Paste under **System Settings → Privacy & Security → Accessibility**, and accept the **Automation → System Events** prompt when asked. Both permissions are required so Clean Paste can press `Cmd+V` for you after formatting the clipboard.
+3. Allow Clean Paste under **System Settings → Privacy & Security → Accessibility** so Clean Paste can press `Cmd+V` for you after formatting the clipboard.
 4. After installing a new build, you may need to re-grant **Accessibility** permission in System Settings.
 
 ## Install on Windows
 
-1. Run `Clean Paste Setup 0.1.0.exe`.
-2. If Windows SmartScreen appears, click **More info** → **Run anyway**.
+- **Portable ZIP:** Unzip `Clean Paste-0.1.0-win.zip` and run `Clean Paste.exe`.
+- **Installer:** Run `Clean Paste Setup 0.1.0.exe` (must be built on Windows).
+- If Windows SmartScreen appears, click **More info** → **Run anyway**.
 
 ## How to use
 
@@ -61,22 +62,21 @@ npm run self-test
 # Build macOS DMG and ZIP packages (arm64 + x64)
 npm run dist:mac
 
-# Build Windows NSIS installer (x64)
+# Build Windows portable ZIP (x64)
 npm run dist:win
+
+# Build Windows NSIS installer (x64, must be run on Windows)
+npm run dist:win-installer
 ```
 
 ### Building for Windows
 
-Building the Windows NSIS installer (`Clean Paste Setup 0.1.0.exe`) on this Apple Silicon Mac failed because `electron-builder`'s bundled `makensis` binary cannot be executed on this host:
+`npm run dist:win` builds the portable Windows ZIP (`dist/Clean Paste-0.1.0-win.zip`), which can be built on macOS as well as Windows—unzip it and run `Clean Paste.exe`.
 
-```text
-⨯ Cannot spawn /Users/akshat/Library/Caches/electron-builder/nsis-3.0.4.1/nsis-3.0.4.1-1mx3n/mac/makensis: Error: spawn Unknown system error -86
-```
-
-The Windows installer must be built on a Windows machine with:
+Building the Windows NSIS installer (`Clean Paste Setup 0.1.0.exe`) on Apple Silicon fails because `electron-builder`'s bundled `makensis` binary cannot run on this host (`spawn Unknown system error -86`). The NSIS installer must be built on a Windows machine with:
 
 ```sh
-npm run dist:win
+npm run dist:win-installer
 ```
 
 ### CLI converter (`bin/convert.js`)

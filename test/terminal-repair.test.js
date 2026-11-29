@@ -53,3 +53,17 @@ test('joins wrapped list items and normalises bullets', () => {
 test('drops Claude Code status lines', () => {
   assert.equal(repairTerminal('⏺ Done it.\n\n✻ Baked for 3s · done 12:27 AM'), 'Done it.');
 });
+
+test('first line without indent does not turn the reply into code', () => {
+  assert.equal(
+    repairTerminal('Pricing comparison\n\n  Here is a para that\n  wraps.\n\n  1. one\n  2. two'),
+    '### Pricing comparison\n\nHere is a para that wraps.\n\n1. one\n2. two'
+  );
+});
+test('windows marker and CRLF', () => {
+  assert.equal(repairTerminal('● Done it.\r\n\r\n  Second para\r\n  wraps here.'), 'Done it.\n\nSecond para wraps here.');
+});
+test('pipes inside terminal table cells are escaped', () => {
+  const md = repairTerminal('┌───────┬──────┐\n│ Expr  │ Note │\n├───────┼──────┤\n│ a | b │ pipe │\n└───────┴──────┘');
+  assert.match(md, /^\| a \\\| b \| pipe \|$/m);
+});

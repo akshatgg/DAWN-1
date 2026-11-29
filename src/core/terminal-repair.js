@@ -2,7 +2,7 @@
 
 const OPEN_TABLE_SEP_RE = /^─[─┼]*$/;
 const LIST_ITEM_RE = /^(\s*)([-*•]|\d+[.)])\s+(.*)$/;
-const STATUS_MARKER_RE = /^(\s*)[⏺⎿] /;
+const STATUS_MARKER_RE = /^(\s*)[⏺●⎿] /;
 const HEADING_MAX_LEN = 60;
 const HEADING_PUNCT_RE = /[.,:;!?]$/;
 
@@ -29,15 +29,19 @@ function preprocessLines(text) {
     .filter((line) => !line.trim().startsWith('✻'))
     .map((line) => line.replace(STATUS_MARKER_RE, '$1  '));
 
-  const indents = cleaned
-    .filter((line) => line.length > 0)
-    .map(countLeadingSpaces);
-  const minIndent = indents.length > 0 ? Math.min(...indents) : 0;
+  const minIndent = cleaned.reduce((min, line, index) => {
+    if (line.length === 0) return min;
+    const indent = countLeadingSpaces(line);
+    if ((index === 0 && indent === 0) || /^> /.test(line)) return min;
+    return Math.min(min, indent);
+  }, Infinity);
 
-  if (minIndent === 0) {
+  if (!Number.isFinite(minIndent) || minIndent === 0) {
     return cleaned;
   }
-  return cleaned.map((line) => (line.length > 0 ? line.slice(minIndent) : ''));
+  return cleaned.map((line) =>
+    line.length > 0 ? line.slice(Math.min(countLeadingSpaces(line), minIndent)) : ''
+  );
 }
 
 /**
@@ -167,7 +171,8 @@ function buildTableRows(contentLines, colCount) {
  * @returns {string}
  */
 function formatGfmTable(header, rows) {
-  const formatRow = (cells) => `| ${cells.join(' | ')} |`;
+  const escapeCell = (cell) => String(cell).replace(/\|/g, '\\|');
+  const formatRow = (cells) => `| ${cells.map(escapeCell).join(' | ')} |`;
   const separator = header.map(() => '---');
   return [formatRow(header), formatRow(separator), ...rows.map(formatRow)].join('\n');
 }
@@ -342,7 +347,7 @@ function parsePlainRun(lines, startIndex) {
   const hasMixedIndent = new Set(indents).size > 1;
 
   if (indents[0] >= 2 || hasMixedIndent) {
-    const minIndent = Math.min(...indents);
+    const minIndent = indents.reduce((min, n) => Math.min(min, n), Infinity);
     const dedented = run.map((line) => line.slice(minIndent));
     return {
       block: `\`\`\`\n${dedented.join('\n')}\n\`\`\``,
