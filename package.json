@@ -1,0 +1,30 @@
+{
+  "name": "clean-paste",
+  "productName": "Clean Paste",
+  "version": "0.1.0",
+  "description": "Paste AI answers with real formatting into Notion, Confluence and Medium",
+  "main": "src/app/main.js",
+  "private": true,
+  "license": "MIT",
+  "author": "Akshat Gupta",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\"",
+    "start": "electron .",
+    "self-test": "electron . --self-test test/fixtures/source.md",
+    "icons": "node scripts/make-icons.js",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "marked": "15.0.12",
+    "turndown": "7.2.5",
+    "turndown-plugin-gfm": "1.0.2"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
+  }
+}
