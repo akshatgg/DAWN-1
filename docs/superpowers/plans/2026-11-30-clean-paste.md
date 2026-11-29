@@ -11,14 +11,14 @@
 ## Global Constraints
 
 - Language: plain JavaScript, CommonJS (`require`/`module.exports`), `'use strict';` at the top of every file. No TypeScript, no bundler.
-- Runtime dependencies: exactly `marked`, `turndown`, `turndown-plugin-gfm`. Dev dependencies: exactly `electron`, `electron-builder`. Pin the exact versions that `npm install` resolves (`--save-exact`).
+- Runtime dependencies: exactly `marked@15` (v15 is the last CommonJS-friendly major — do NOT use 16+, they are ESM-only), `turndown`, `turndown-plugin-gfm`. Dev dependencies: exactly `electron`, `electron-builder`. Pin the exact versions that `npm install` resolves (`--save-exact`).
 - Tests: `node:test` + `node:assert/strict` only. `npm test` = `node --test "test/**/*.test.js"`.
 - `src/core/**` must never `require('electron')`.
 - The fixtures in `test/fixtures/` are real captures. Never edit them.
 - No network access at runtime, no telemetry, no auto-update.
 - Default shortcut: macOS `Control+Command+V`, Windows `Control+Alt+Shift+V`.
 - Product name `Clean Paste`, appId `com.akshatgg.cleanpaste`.
-- Git commits: plain conventional messages. **No `Co-Authored-By` lines and no mention of Claude, AI or agy** in commits or files.
+- Git commits: plain conventional messages. **No authorship attribution** (no `Co-Authored-By` lines, no "generated with …") in commits or files. Naming Claude Code, agy and ChatGPT as supported *sources* in docs/code is fine.
 
 ## File Structure
 
@@ -83,7 +83,7 @@ test/fixtures/*               real captures (do not edit)
 
 - [ ] **Step 2: Install dependencies**
 
-Run: `npm install --save-exact marked turndown turndown-plugin-gfm && npm install --save-exact --save-dev electron electron-builder`
+Run: `npm install --save-exact marked@15 turndown turndown-plugin-gfm && npm install --save-exact --save-dev electron electron-builder`
 
 - [ ] **Step 3: Create `.gitignore`**
 
@@ -127,6 +127,7 @@ test('runtime dependencies load', () => {
 - Use `marked` with GFM. The output is wrapped exactly as `<div data-clean-paste="1">` + body + `</div>`. Trim the body; there's no newline right after the opening tag or right before the closing tag.
 - There are no `style` attributes anywhere. The only `class` attribute allowed is `class="language-xxx"` on `<code>` inside `<pre>` for fenced code that has a language.
 - Raw HTML in the Markdown, block or inline, is **escaped** and never passed through.
+- Fenced code renders as `<pre><code…>` + escaped code text + `</code></pre>` with **no trailing newline** inside.
 - `tables: 'text'` replaces every table with `<pre><code>` + escaped `tableToText(raw)` + `</code></pre>`.
 - `tableToText` works like this. Each cell is the cell's raw inline text, trimmed. Column width is the maximum `.length` in that column, header included. Every row is its cells `padEnd`ed to the column width and joined with `' | '`, then `trimEnd()`ed. The line after the header is, per column, `'-'.repeat(width)`, joined with `'-+-'`. Lines are joined with `'\n'`.
 
@@ -302,7 +303,11 @@ test('numbers tables and truncates long headers', () => {
 - Options: `headingStyle: 'atx'`, `codeBlockStyle: 'fenced'`, `bulletListMarker: '-'`, `emDelimiter: '*'`, `strongDelimiter: '**'`.
 - `remove(['button', 'svg', 'style', 'script', 'noscript', 'nav', 'meta', 'title'])`.
 - Custom rule **pre**, which overrides the default. For any `PRE`, find the first descendant `CODE`. If there is none, use the `PRE` itself. Language comes from a `language-xxx` class on that `CODE`. Output is fenced: `` ```lang\n<textContent with trailing newlines trimmed>\n``` ``.
-- Custom rule **language label**. An element with no element children, whose trimmed text matches `/^[\w+#-]{1,20}$/` and is equal (case-insensitively) to the language of a `pre code[class*="language-"]` inside one of its ancestors up to 4 levels up, is replaced with `''`. This removes the stray "python" label on Claude web.
+- Custom rule **language label** (removes the stray "python" label on Claude web without deleting real content). It matches only a `DIV` or `SPAN` that:
+  - has no element children, and its trimmed text matches `/^[\w+#-]{1,20}$/`;
+  - has no ancestor among `P, LI, TD, TH, H1–H6, A, CODE, PRE, STRONG, EM, BLOCKQUOTE`;
+  - has, within 3 ancestor levels, a closest ancestor containing a `pre`, and that ancestor contains **exactly one** `pre code[class*="language-"]`, whose language equals the text case-insensitively.
+  Replacement: `''`.
 - Custom rule **KaTeX**. An element with class `katex-display` becomes `$$\n<tex>\n$$`. An element with class `katex` (not inside `katex-display`) becomes `$<tex>$`. `<tex>` is the `annotation[encoding="application/x-tex"]` text.
 - Custom rule **list item**, replacing Turndown's default. Use `'- '` for bullets and `'N. '` for ordered items, with a single space. Nested content is indented by the marker's width. Item content is trimmed. Paragraphs inside an item don't add blank lines between items.
 - After conversion, collapse 3+ newlines into 2 and trim.
@@ -351,6 +356,13 @@ test('Claude web selection becomes clean markdown', () => {
 test('plain span HTML becomes plain text', () => {
   assert.equal(htmlToMarkdown('<meta charset="utf-8"><span>plain</span>'), 'plain');
 });
+
+test('language-label rule keeps real words that equal the language', () => {
+  const md = htmlToMarkdown('<div><p>Install <code>python</code> first.</p><div>python</div><pre><code class="language-python">x=1</code></pre></div>');
+  assert.match(md, /Install `python` first\./);
+  assert.ok(md.includes('```python\nx=1\n```'));
+  assert.doesNotMatch(md, /^python$/m);
+});
 ```
 
 - [ ] **Step 2: Run `node --test test/html-to-markdown.test.js`.** Expected: FAIL.
@@ -374,10 +386,10 @@ test('plain span HTML becomes plain text', () => {
 2. Dedent by the minimum indentation of the non-empty lines.
 3. Scan the lines into blocks, checking the rules in this order at each position (blank lines separate blocks):
    - **Box table:** the trimmed line starts with `┌`. Collect lines through the one starting with `└`. A line starting with `│` is a content line: split it on `│`, drop the first and last (empty) parts, and trim each cell. Lines starting with `├` separate rows. The first row is the header. Inside one row, several content lines merge per column by joining the non-empty parts with a space. If there's no `├` between body rows, use the continuation rule from the open table instead.
-   - **Open table (agy):** the line contains `│`, and the next line's trimmed text matches `/^─[─┼]*$/` and contains `┼`. The header is this line split on `│`, with cells trimmed. Each following line that contains `│` is a row. A row whose first cell is empty is a **continuation**: each of its non-empty cells is appended to the previous row's cell with a space.
+   - **Open table (agy):** the line contains `│`, and the next line's trimmed text matches `/^─[─┼]*$/` and contains `┼`. The header is this line split on `│`, with cells trimmed. Skip the `─┼─` separator line. Each following line that contains `│` is a row. A row whose first cell is empty is a **continuation**: each of its non-empty cells is appended to the previous row's cell with a space.
    - Both table types output GFM: `| h1 | h2 |`, then `| --- | --- |`, then `| c1 | c2 |`.
    - **Quote:** the trimmed line starts with `▎`, or starts with `│` and contains exactly one `│`. Consecutive quote lines become `> ` plus the text after the marker, trimmed, with lines joined by a space.
-   - **List:** the line matches `/^(\s*)([-*•]|\d+[.)])\s+(.*)$/`. Consecutive list lines form one block, and `•` and `*` are written as `-`. Each item keeps its original relative indentation. A non-marker line indented deeper than the current item's marker is a **continuation** and is appended to that item with a space. Items are joined with `'\n'`.
+   - **List:** the line matches `/^(\s*)([-*•]|\d+[.)])\s+(.*)$/`. Consecutive list lines form one block, and `•` and `*` are written as `-`. Each item keeps its original relative indentation. A non-marker line indented deeper than the current item's marker column (its leading-space count) is a **continuation** and is appended to that item with a space. Items are joined with `'\n'`.
    - **Code:** a run of consecutive non-empty lines (stopping at any table, quote or list start) where the first line's indentation is ≥ 2 **or** the lines have different indentation. Dedent it by its minimum indentation and wrap it in a plain fence (`` ``` `` then the lines then `` ``` ``).
    - **Heading:** a single non-empty line, 60 characters or fewer, not ending in `.,:;!?`, with a blank line (or the start) before it and a blank line (or the end) after it. Output `### <text>`.
    - **Paragraph:** otherwise, consecutive non-empty lines, trimmed and joined with a single space.
@@ -467,10 +479,10 @@ test('drops Claude Code status lines', () => {
 - `detectSource`, checked in this order:
   1. `html` contains `data-clean-paste="1"` → `'ours'`.
   2. Both trimmed values are empty → `'empty'`.
-  3. `text` matches `/[┌└├┼]|^\s*[⏺▎⎿]/m` → `'terminal'`.
+  3. Let `t = text.replace(/^```[\s\S]*?^```/gm, '')` (ignore fenced code, so file trees like `├──` in Markdown don't count). If `t` matches `/[┌└├┼]|^\s*[⏺▎⎿]/m`, **or** `text` has at least 2 non-empty lines and every non-empty line starts with at least 2 spaces → `'terminal'`.
   4. `html` contains a tag from `h1-h6, p, table, ul, ol, li, pre, code, strong, b, em, a, blockquote` → `'html'`.
   5. Otherwise → `'markdown'`.
-- `prepare` picks the Markdown by source. For `ours` and `markdown` it's `text`. For `html` it's `htmlToMarkdown(html)`. For `terminal` it's `repairTerminal(text)`. For `empty` it's `''`, with pieces `[]`. If a converter throws, the result is `{ source: 'markdown', markdown: text, pieces: splitPieces(text), error: e.message }`.
+- `prepare` picks the Markdown by source. For `ours` and `markdown` it's `text`. For `html` it's `htmlToMarkdown(html)`. For `terminal` it's `repairTerminal(text)`. For `empty` it's `''`, with pieces `[]`. Never set an `error` key unless there was an error (tests use strict `deepEqual`). If a converter throws, the result is `{ source: 'markdown', markdown: text, pieces: splitPieces(text), error: e.message }`.
 - `buildOutput`:
   - With `medium` true and `piece.kind === 'table'`, return `{ html: null, text: piece.markdown, imageTableMarkdown: piece.markdown }`.
   - Otherwise return `{ html: renderHtml(piece.markdown, { tables: medium ? 'text' : 'html' }), text: piece.markdown }`.
@@ -497,6 +509,12 @@ test('empty clipboard', () => {
 test('terminal drawings', () => {
   assert.equal(detectSource({ text: read('claude-code-terminal.txt') }), 'terminal');
   assert.equal(detectSource({ text: read('agy-terminal.txt') }), 'terminal');
+});
+test('box characters inside fenced code are still markdown', () => {
+  assert.equal(detectSource({ text: '## Tree\n\n```\nsrc\n├── a.js\n└── b.js\n```' }), 'markdown');
+});
+test('indented terminal text without tables is terminal', () => {
+  assert.equal(detectSource({ text: '  Steps\n\n  1. One\n      • two' }), 'terminal');
 });
 test('terminal wins over html from terminals that also copy html', () => {
   assert.equal(detectSource({ text: read('claude-code-terminal.txt'), html: '<pre>x</pre>' }), 'terminal');
@@ -615,14 +633,15 @@ None of these three files may `require('electron')`. Electron objects are passed
   - `loadSettings(dir, platform = process.platform)` reads `<dir>/settings.json` and merges it over the defaults. A missing or corrupt file gives the defaults.
   - `saveSettings(dir, settings)` writes pretty JSON to `<dir>/settings.json`, creating `dir` if needed.
   - `pasteCommand(platform): { cmd, args }`. Throws `Error('Unsupported platform: <p>')` on anything other than darwin or win32.
-  - `sendPaste(platform = process.platform, execFileImpl = require('node:child_process').execFile): Promise<void>`. Rejects when the command fails.
+  - `pasteCommand` waits (up to 2 s) until the user has released all modifier keys, then presses Cmd+V / Ctrl+V. Exact values are in the test below.
+  - `sendPaste(platform = process.platform, execFileImpl = require('node:child_process').execFile): Promise<void>` calls `execFileImpl(cmd, args, { windowsHide: true, timeout: 10000 }, cb)`; `windowsHide` stops PowerShell from opening a console window that would steal focus. Rejects when the command fails.
   - `runPasteFlow(deps): Promise<'empty'|'cancelled'|'pasted'|'copied'>`, where deps is `{ clipboard: {readText(), readHTML(), write(data)}, showPicker(pieces, medium) → Promise<{id, medium}|null>, sendPaste() → Promise, renderTableImage(markdown) → Promise<image>, notify(message), settings, saveSettings(settings), platform }`.
 
 **`runPasteFlow` steps:**
-1. Read `text` and `html` and call `prepare`. With no pieces, call `notify('Nothing to paste — copy something first')` and return `'empty'`.
+1. Read `text` and `html` and call `prepare`. If the result has `error`, `notify('Could not convert — pasting the original text')` and continue. With no pieces, call `notify('Nothing to paste — copy something first')` and return `'empty'`.
 2. With more than one piece, call `choice = await showPicker(pieces.map(({id,kind,label}) => ({id,kind,label})), settings.medium)`. With one piece, `choice = { id: 'all', medium: settings.medium }`. A `null` choice returns `'cancelled'`.
 3. If `choice.medium !== settings.medium`, call `saveSettings({ ...settings, medium: choice.medium })`.
-4. `out = buildOutput(piece, { medium: choice.medium })`. If `out.imageTableMarkdown`, call `clipboard.write({ image: await renderTableImage(out.imageTableMarkdown), text: out.text })`. Otherwise call `clipboard.write({ html: out.html, text: out.text })`.
+4. `out = buildOutput(piece, { medium: choice.medium })`. If `out.imageTableMarkdown`, call `clipboard.write({ image: await renderTableImage(out.imageTableMarkdown) })` (image **only**: if text is also present, Medium may paste the text instead). If `renderTableImage` rejects or returns an image whose `isEmpty?.()` is true, fall back to `buildOutput({ ...piece, kind: 'all' }, { medium: true })` (table as text) and `notify('Could not draw the table image — pasted it as text')`. Otherwise call `clipboard.write({ html: '<meta charset="utf-8">' + out.html, text: out.text })`.
 5. `await sendPaste()` and return `'pasted'`. If it rejects, call `notify('Formatted — press Cmd+V to paste')` (`Ctrl+V` when the platform is not darwin) and return `'copied'`.
 
 - [ ] **Step 1: Write `test/settings.test.js`**
@@ -665,26 +684,33 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { pasteCommand, sendPaste } = require('../src/app/keystroke');
 
-test('mac uses System Events', () => {
+test('mac waits for modifiers to be released, then sends Cmd+V via System Events', () => {
   assert.deepEqual(pasteCommand('darwin'), {
     cmd: 'osascript',
-    args: ['-e', 'tell application "System Events" to keystroke "v" using command down'],
+    args: [
+      '-l', 'JavaScript', '-e',
+      'ObjC.import("CoreGraphics"); for (let i = 0; i < 100 && ($.CGEventSourceFlagsState(1) & 0x1E0000); i++) delay(0.02); Application("System Events").keystroke("v", { using: "command down" });',
+    ],
   });
 });
-test('windows uses SendKeys', () => {
+test('windows waits for modifiers to be released, then sends Ctrl+V', () => {
   assert.deepEqual(pasteCommand('win32'), {
     cmd: 'powershell.exe',
-    args: ['-NoProfile', '-NonInteractive', '-Command', '(New-Object -ComObject WScript.Shell).SendKeys("^v")'],
+    args: [
+      '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command',
+      "Add-Type -AssemblyName System.Windows.Forms; $i=0; while ([System.Windows.Forms.Control]::ModifierKeys -ne 'None' -and $i -lt 100) { Start-Sleep -Milliseconds 20; $i++ }; [System.Windows.Forms.SendKeys]::SendWait('^v')",
+    ],
   });
 });
 test('other platforms throw', () => {
   assert.throws(() => pasteCommand('linux'), /Unsupported platform: linux/);
 });
-test('sendPaste runs the command and propagates failure', async () => {
+test('sendPaste runs the command hidden and propagates failure', async () => {
   const calls = [];
-  await sendPaste('darwin', (cmd, args, cb) => { calls.push([cmd, args]); cb(null); });
+  await sendPaste('darwin', (cmd, args, opts, cb) => { calls.push([cmd, args, opts]); cb(null); });
   assert.equal(calls[0][0], 'osascript');
-  await assert.rejects(sendPaste('darwin', (c, a, cb) => cb(new Error('not allowed'))), /not allowed/);
+  assert.equal(calls[0][2].windowsHide, true);
+  await assert.rejects(sendPaste('darwin', (c, a, o, cb) => cb(new Error('not allowed'))), /not allowed/);
 });
 ```
 
@@ -726,9 +752,18 @@ test('single piece skips the picker and pastes', async () => {
   const { deps, log } = harness({ text: 'Some **bold** text' });
   assert.equal(await runPasteFlow(deps), 'pasted');
   assert.equal(log.pickerCalls.length, 0);
+  assert.match(log.writes[0].html, /^<meta charset="utf-8"><div data-clean-paste="1">/);
   assert.match(log.writes[0].html, /<strong>bold<\/strong>/);
   assert.equal(log.writes[0].text, 'Some **bold** text');
   assert.equal(log.pastes, 1);
+});
+
+test('empty table image falls back to text', async () => {
+  const { deps, log } = harness({ text: source, pick: { id: 'table-1', medium: true } });
+  deps.renderTableImage = async () => ({ isEmpty: () => true });
+  assert.equal(await runPasteFlow(deps), 'pasted');
+  assert.match(log.writes[0].html, /<pre><code>Plan \| Price/);
+  assert.match(log.notes.join('\n'), /as text/);
 });
 
 test('multi piece uses the picker choice', async () => {
@@ -752,6 +787,8 @@ test('medium table goes to image and setting is saved', async () => {
   assert.equal(await runPasteFlow(deps), 'pasted');
   assert.ok(log.images[0].startsWith('| Plan |'));
   assert.deepEqual(log.writes[0].image, { fake: 'image' });
+  assert.equal(log.writes[0].text, undefined);
+  assert.equal(log.writes[0].html, undefined);
   assert.equal(log.saved[0].medium, true);
 });
 
@@ -784,20 +821,27 @@ test('paste failure leaves formatted clipboard and tells the user', async () => 
 **Requirements:**
 - **`scripts/make-icons.js`**: no dependencies; use `node:zlib` to write RGBA PNGs.
   - Tray template icons are 16×16 and 32×32, black with alpha (a simple clipboard glyph: board outline plus clip). macOS treats `*Template.png` as a template image.
-  - `assets/tray-win.png` is 32×32 dark grey.
+  - `assets/tray-win.png` is 32×32 light grey (`#E5E7EB`) so it shows on dark taskbars.
   - `build/icon.png` is 512×512: a rounded square in `#4F46E5` with a white clipboard glyph.
   - Run it via `npm run icons` and commit the PNGs.
 - **`table-image.js`**:
   - Create a hidden `BrowserWindow` with `{ show: false, width: 1200, height: 800, webPreferences: { offscreen: false } }` and use `useContentSize`.
   - Load a `data:text/html` page that holds `renderHtml(markdown)` styled with white background, 15px system-ui font, `border-collapse: collapse`, `1px solid #d0d7de` cell borders, `6px 12px` padding and a `#f6f8fa` header row.
-  - Get the table's bounding rect with `executeJavaScript`, call `capturePage({ x: 0, y: 0, width: ceil(w) + 2, height: ceil(h) + 2 })`, destroy the window and return the image.
+  - Page CSS includes `body{margin:0;padding:1px}`. Load with `'data:text/html;charset=utf-8,' + encodeURIComponent(page)`.
+  - Get the table's bounding rect with `executeJavaScript`, call `win.setContentSize(ceil(w) + 2, ceil(h) + 2)`, wait one frame (~50 ms), then `capturePage()`; destroy the window (in `finally`) and return the image.
 - **Picker window** (created in `main.js`):
   - Frameless, `width: 460`, height `min(9, n) * 40 + 70`, not resizable, `alwaysOnTop`, `skipTaskbar`, `show: false`, `contextIsolation: true`, `nodeIntegration: false`, with the preload set.
   - Centre it on the display nearest `screen.getCursorScreenPoint()`.
   - Rows show `1`–`9` hints. ↑/↓ move the selection. Enter, a click or a digit chooses. `M` toggles Medium mode, and the footer shows its state. Esc or losing focus (`blur`) cancels.
   - Light and dark styles come from `prefers-color-scheme`.
   - `showPicker` returns a Promise that settles once per show.
+  - The picker window is **created once and hidden/shown**, never closed.
+  - Focus on show: `picker.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })`, `picker.setAlwaysOnTop(true, 'pop-up-menu')`, then on macOS `app.focus({ steal: true })`, then `picker.show(); picker.focus()`. Ignore `blur` for the first 300 ms after showing.
+  - On a choice the picker hides itself immediately. On cancel (Esc or blur) it hides and on macOS calls `app.hide()` so focus goes back to the previous app.
 - **`main.js`**:
+  - `app.on('window-all-closed', () => {})` so the tray app never quits when a window closes. Keep `tray` and `picker` in module-scope variables (no garbage collection).
+  - On Windows call `app.setAppUserModelId('com.akshatgg.cleanpaste')` at startup (needed for notifications).
+  - Handle `--self-test` **before** taking the single-instance lock.
   - `app.requestSingleInstanceLock()`, and quit if the lock isn't granted.
   - On macOS: `app.dock?.hide()`. If `systemPreferences.isTrustedAccessibilityClient(false)` is false, call it with `true` once to prompt.
   - Settings load from `app.getPath('userData')`. `app.setLoginItemSettings({ openAtLogin })` follows the setting.
@@ -813,7 +857,9 @@ test('paste failure leaves formatted clipboard and tells the user', async () => 
   - `trigger` runs:
     1. Ignore the trigger if a flow is already running.
     2. Run `runPasteFlow` with the real clipboard, `showPicker` and `renderTableImage`, `notify` via `new Notification({ title: 'Clean Paste', body })`, settings and save, and `platform: process.platform`.
-    3. Its `sendPaste` wrapper: unregister the shortcut. If the picker was shown, hide it, call `app.hide()` on macOS, and wait 150 ms. Then wait 300 ms so the user can release the modifier keys, call `keystroke.sendPaste()`, and re-register the shortcut after 400 ms (in a `finally`).
+    3. Its `sendPaste` wrapper: unregister the shortcut. If the picker was shown, call `app.hide()` on macOS and wait 150 ms. Then wait 100 ms (the keystroke command itself waits for modifier keys to be released), call `keystroke.sendPaste()`, and re-register the shortcut after 400 ms (in a `finally`).
+    - When the flow is started from the **tray menu on Windows**, focus is on the taskbar, so use a `sendPaste` that rejects immediately (the flow then notifies "press Ctrl+V"). On macOS the tray menu does not take focus, so paste normally.
+    - main's `saveSettings` wrapper updates the in-memory settings object and the tray checkbox state, then calls `settings.saveSettings(userData, s)`.
     4. Any thrown error is notified with its message and the flow is released.
 - **Self-test mode:** `electron . --self-test <file>` creates no tray and registers no shortcut.
   - It writes the file's text to the clipboard with `clipboard.writeText` and runs `runPasteFlow` with `showPicker` resolving `{ id: 'all', medium: false }` and `sendPaste` resolving immediately.
@@ -848,7 +894,10 @@ test('paste failure leaves formatted clipboard and tells the user', async () => 
     "category": "public.app-category.productivity",
     "target": [{ "target": "dmg", "arch": ["arm64", "x64"] }, { "target": "zip", "arch": ["arm64", "x64"] }],
     "icon": "build/icon.png",
-    "extendInfo": { "LSUIElement": true }
+    "extendInfo": {
+      "LSUIElement": true,
+      "NSAppleEventsUsageDescription": "Clean Paste presses Cmd+V for you after formatting."
+    }
   },
   "win": {
     "target": [{ "target": "nsis", "arch": ["x64"] }],
@@ -861,7 +910,7 @@ test('paste failure leaves formatted clipboard and tells the user', async () => 
 
 - `README.md` (plain, friendly English) covers:
   1. What it does: one paragraph.
-  2. Install on Mac. Open the dmg and drag the app to Applications. The app is unsigned, so the first launch is right-click → Open. Then allow it under System Settings → Privacy & Security → Accessibility, which is needed to press Cmd+V for you.
+  2. Install on Mac. Open the dmg and drag the app to Applications. The app is unsigned: open it once, then go to System Settings → Privacy & Security and click **Open Anyway** (right-click → Open no longer works on macOS 15+). Then allow it under Privacy & Security → **Accessibility**, and accept the **Automation → System Events** prompt; both are needed to press Cmd+V for you. After installing a new build, Accessibility may need to be re-granted.
   3. Install on Windows. Run the installer. If SmartScreen appears, choose More info → Run anyway.
   4. How to use:
      - Copy with `/copy` in Claude Code or agy, or the Copy button on ChatGPT or Claude. Mouse selection works too.
@@ -872,7 +921,7 @@ test('paste failure leaves formatted clipboard and tells the user', async () => 
   6. Changing the shortcut: edit `settings.json` in the app data folder (give the macOS and Windows paths) and restart.
   7. Developing: `npm install`, `npm test`, `npm start`, `npm run self-test`, `npm run dist:mac`, `npm run dist:win`, and `node bin/convert.js --help`-style usage examples.
 - [ ] **Step 1: Add the build config and write the README.**
-- [ ] **Step 2: Run `npm run dist:mac`.** Expected: `dist/` contains `Clean Paste-0.1.0-arm64.dmg` and the x64 dmg.
+- [ ] **Step 2: Run `npm run dist:mac`.** Expected: `dist/` contains `Clean Paste-0.1.0-arm64.dmg` and the x64 dmg. Then run `codesign --verify --deep "dist/mac-arm64/Clean Paste.app"`. If it fails (the app would show as "damaged"), add `"identity": "-"` (ad-hoc signing) to the `mac` build config and rebuild.
 - [ ] **Step 3: Run `npm run dist:win`.** Expected: `dist/Clean Paste Setup 0.1.0.exe`. If it fails because Wine is missing, record the exact error in the README under "Building for Windows" and say it must be built on a Windows machine with `npm run dist:win`.
 - [ ] **Step 4: Run `npm test`** one final time. Expected: all pass.
 - [ ] **Step 5: Commit** with `git add -A && git commit -m "build: packaging for mac and windows, readme"`.
