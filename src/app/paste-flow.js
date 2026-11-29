@@ -9,8 +9,8 @@ const HTML_PREFIX = '<meta charset="utf-8">';
  * @param {{ write: Function }} clipboard
  * @param {{ html: string, text: string }} out
  */
-function writeFormattedClipboard(clipboard, out) {
-  clipboard.write({
+async function writeFormattedClipboard(clipboard, out) {
+  await clipboard.write({
     html: HTML_PREFIX + out.html,
     text: out.text,
   });
@@ -31,13 +31,13 @@ async function writeTableImageOrFallback(deps, piece, imageTableMarkdown) {
   }
 
   if (image && !image.isEmpty?.()) {
-    deps.clipboard.write({ image });
+    await deps.clipboard.write({ image });
     return;
   }
 
   const fallback = buildOutput({ ...piece, kind: 'all' }, { medium: true });
   deps.notify('Could not draw the table image — pasted it as text');
-  writeFormattedClipboard(deps.clipboard, fallback);
+  await writeFormattedClipboard(deps.clipboard, fallback);
 }
 
 /**
@@ -46,8 +46,8 @@ async function writeTableImageOrFallback(deps, piece, imageTableMarkdown) {
  * @returns {Promise<'empty' | 'cancelled' | 'pasted' | 'copied'>}
  */
 async function runPasteFlow(deps) {
-  const text = deps.clipboard.readText();
-  const html = deps.clipboard.readHTML();
+  const text = await deps.clipboard.readText();
+  const html = await deps.clipboard.readHTML();
   const prepared = prepare({ text, html });
 
   if (prepared.error) {
@@ -81,7 +81,7 @@ async function runPasteFlow(deps) {
   if (out.imageTableMarkdown) {
     await writeTableImageOrFallback(deps, piece, out.imageTableMarkdown);
   } else {
-    writeFormattedClipboard(deps.clipboard, out);
+    await writeFormattedClipboard(deps.clipboard, out);
   }
 
   try {

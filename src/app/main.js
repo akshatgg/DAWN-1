@@ -1,0 +1,274 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const {
+  app,
+  clipboard,
+  ClipboardItem,
+  dialog,
+  globalShortcut,
+  Menu,
+  Notification,
+  systemPreferences,
+  Tray,
+} = require('electron');
+
+const { prepare } = require('../core/pipeline');
+const settingsStore = require('./settings');
+const keystroke = require('./keystroke');
+const { createClipboardAdapter } = require('./clipboard-adapter');
+const { runPasteFlow } = require('./paste-flow');
+const { renderTableImage } = require('./table-image');
+const { createPickerController } = require('./picker-window');
+
+const APP_ID = 'com.akshatgg.cleanpaste';
+
+let tray = null;
+let picker = null;
+let currentSettings = null;
+let userDataDir = null;
+let flowRunning = false;
+let isQuitting = false;
+let shortcutTimer = null;
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function notify(body) {
+  if (Notification.isSupported()) {
+    new Notification({ title: 'Clean Paste', body }).show();
+  }
+}
+
+function showHowToUseDialog() {
+  const shortcutHint = process.platform === 'darwin' ? 'Ctrl+Cmd+V' : 'Ctrl+Alt+Shift+V';
+  dialog.showMessageBox({
+    type: 'info',
+    title: 'Clean Paste',
+    message: 'How to use Clean Paste',
+    detail: [
+      '1. Copy an answer using /copy in Claude Code or agy, the Copy button on ChatGPT or Claude, or normal mouse selection.',
+      `2. In Notion, Confluence, or Medium, press ${shortcutHint} (or ${currentSettings.shortcut}) instead of normal paste.`,
+      '3. Pick a piece in the popup, or press Enter for the whole reply (single pieces paste right away).',
+      '4. Enable Medium mode (press M in the picker or use the tray menu) when pasting into Medium to convert lone tables to PNG images and inline tables to aligned text.',
+    ].join('\n\n'),
+  });
+}
+
+function rebuildTrayMenu() {
+  if (!tray || !currentSettings) return;
+
+  const menu = Menu.buildFromTemplate([
+    {
+      label: `Paste formatted (${currentSettings.shortcut})`,
+      click: () => triggerPaste({ fromTray: true }),
+    },
+    { type: 'separator' },
+    {
+      label: 'Tables as images (Medium)',
+      type: 'checkbox',
+      checked: Boolean(currentSettings.medium),
+      click: (item) => {
+        saveAndSyncSettings({ ...currentSettings, medium: item.checked });
+      },
+    },
+    {
+      label: 'Open at login',
+      type: 'checkbox',
+      checked: Boolean(currentSettings.openAtLogin),
+      click: (item) => {
+        const next = { ...currentSettings, openAtLogin: item.checked };
+        saveAndSyncSettings(next);
+        app.setLoginItemSettings({ openAtLogin: next.openAtLogin });
+      },
+    },
+    { type: 'separator' },
+    {
+      label: 'How to use…',
+      click: showHowToUseDialog,
+    },
+    {
+      label: 'Quit',
+      click: () => app.quit(),
+    },
+  ]);
+
+  tray.setContextMenu(menu);
+}
+
+function saveAndSyncSettings(nextSettings) {
+  currentSettings = nextSettings;
+  rebuildTrayMenu();
+  settingsStore.saveSettings(userDataDir, nextSettings);
+}
+
+function registerConfiguredShortcut() {
+  if (isQuitting || !currentSettings) return false;
+  return globalShortcut.register(currentSettings.shortcut, () => {
+    triggerPaste({ fromTray: false });
+  });
+}
+
+async function triggerPaste({ fromTray = false } = {}) {
+  if (flowRunning) return;
+  flowRunning = true;
+
+  let pickerWasShown = false;
+
+  try {
+    await runPasteFlow({
+      clipboard: createClipboardAdapter(clipboard, ClipboardItem),
+      showPicker: async (pieces, medium) => {
+        pickerWasShown = true;
+        return picker.show(pieces, medium);
+      },
+      sendPaste: async () => {
+        if (fromTray && process.platform === 'win32') {
+          throw new Error('Tray menu took focus on Windows');
+        }
+
+        const wasRegistered = globalShortcut.isRegistered(currentSettings.shortcut);
+        if (wasRegistered) {
+          globalShortcut.unregister(currentSettings.shortcut);
+        }
+
+        try {
+          if (pickerWasShown && process.platform === 'darwin') {
+            app.hide();
+            await sleep(150);
+          }
+          await sleep(100);
+          await keystroke.sendPaste();
+        } finally {
+          if (wasRegistered && !isQuitting) {
+            clearTimeout(shortcutTimer);
+            shortcutTimer = setTimeout(() => {
+              registerConfiguredShortcut();
+            }, 400);
+          }
+        }
+      },
+      renderTableImage,
+      notify,
+      settings: currentSettings,
+      saveSettings: saveAndSyncSettings,
+      platform: process.platform,
+    });
+  } catch (err) {
+    notify(err && err.message ? err.message : String(err));
+  } finally {
+    flowRunning = false;
+  }
+}
+
+async function runSelfTest(filePath) {
+  try {
+    if (!filePath) {
+      throw new Error('Missing fixture file path for --self-test');
+    }
+
+    const clipboardAdapter = createClipboardAdapter(clipboard, ClipboardItem);
+    const inputText = fs.readFileSync(path.resolve(filePath), 'utf8');
+    await clipboardAdapter.writeText(inputText);
+
+    const outcome = await runPasteFlow({
+      clipboard: clipboardAdapter,
+      showPicker: async () => ({ id: 'all', medium: false }),
+      sendPaste: async () => {},
+      renderTableImage,
+      notify: () => {},
+      settings: settingsStore.defaultSettings(process.platform),
+      saveSettings: () => {},
+      platform: process.platform,
+    });
+
+    if (outcome !== 'pasted') {
+      throw new Error(`Unexpected paste flow outcome: ${outcome}`);
+    }
+
+    const html = await clipboardAdapter.readHTML();
+    if (!html.includes('data-clean-paste="1"') || !html.includes('<table>')) {
+      throw new Error('Clipboard HTML missing data-clean-paste="1" or <table>');
+    }
+
+    const prepared = prepare({ text: inputText, html: '' });
+    const tablePiece = prepared.pieces.find((p) => p.kind === 'table');
+    if (!tablePiece) {
+      throw new Error('No table piece found in self-test input');
+    }
+
+    const image = await renderTableImage(tablePiece.markdown);
+    const size = image.getSize();
+    if (!size || size.width <= 0 || size.height <= 0) {
+      throw new Error(`Invalid rendered table image size: ${JSON.stringify(size)}`);
+    }
+
+    console.log(`SELFTEST OK html=${html.length} image=${size.width}x${size.height}`);
+    app.exit(0);
+  } catch (err) {
+    console.error(`SELFTEST FAIL ${err && err.message ? err.message : String(err)}`);
+    app.exit(1);
+  }
+}
+
+function initApp() {
+  if (!app.requestSingleInstanceLock()) {
+    app.quit();
+    return;
+  }
+
+  if (process.platform === 'darwin') {
+    app.dock?.hide();
+  }
+
+  app.on('before-quit', () => {
+    isQuitting = true;
+    clearTimeout(shortcutTimer);
+    picker?.markQuitting();
+  });
+
+  app.on('will-quit', () => {
+    globalShortcut.unregisterAll();
+  });
+
+  app.whenReady().then(() => {
+    if (process.platform === 'darwin' && !systemPreferences.isTrustedAccessibilityClient(false)) {
+      systemPreferences.isTrustedAccessibilityClient(true);
+    }
+
+    userDataDir = app.getPath('userData');
+    currentSettings = settingsStore.loadSettings(userDataDir);
+    app.setLoginItemSettings({ openAtLogin: currentSettings.openAtLogin });
+
+    picker = createPickerController();
+
+    const iconName = process.platform === 'darwin' ? 'trayTemplate.png' : 'tray-win.png';
+    const iconPath = path.join(__dirname, '..', '..', 'assets', iconName);
+    tray = new Tray(iconPath);
+    tray.setToolTip('Clean Paste');
+    rebuildTrayMenu();
+
+    if (!registerConfiguredShortcut()) {
+      notify(`Shortcut ${currentSettings.shortcut} is taken by another app. Use the tray menu instead.`);
+    }
+  });
+}
+
+if (process.platform === 'win32') {
+  app.setAppUserModelId(APP_ID);
+}
+
+app.on('window-all-closed', () => {});
+
+const selfTestIndex = process.argv.indexOf('--self-test');
+if (selfTestIndex !== -1) {
+  const selfTestFile = process.argv[selfTestIndex + 1];
+  if (process.platform === 'darwin') {
+    app.dock?.hide();
+  }
+  app.whenReady().then(() => runSelfTest(selfTestFile));
+} else {
+  initApp();
+}

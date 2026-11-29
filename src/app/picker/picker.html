@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Clean Paste</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #ffffff;
+      --fg: #111827;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --surface: #f9fafb;
+      --hover-bg: #f3f4f6;
+      --selected-bg: #4f46e5;
+      --selected-fg: #ffffff;
+      --selected-muted: rgba(255, 255, 255, 0.8);
+      --badge-bg: #eef2ff;
+      --badge-fg: #4338ca;
+      --kbd-bg: #f3f4f6;
+      --kbd-fg: #374151;
+      --kbd-border: #d1d5db;
+      --medium-on-bg: #4f46e5;
+      --medium-on-fg: #ffffff;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #18181b;
+        --fg: #f4f4f5;
+        --muted: #a1a1aa;
+        --border: #27272a;
+        --surface: #202024;
+        --hover-bg: #27272a;
+        --selected-bg: #4f46e5;
+        --selected-fg: #ffffff;
+        --selected-muted: rgba(255, 255, 255, 0.82);
+        --badge-bg: #312e81;
+        --badge-fg: #c7d2fe;
+        --kbd-bg: #27272a;
+        --kbd-fg: #e4e4e7;
+        --kbd-border: #3f3f46;
+        --medium-on-bg: #6366f1;
+        --medium-on-fg: #ffffff;
+      }
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 13px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      box-sizing: border-box;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+
+    .header {
+      height: 29px;
+      flex: 0 0 29px;
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: var(--muted);
+    }
+
+    .header-hint {
+      font-weight: 400;
+    }
+
+    #list {
+      flex: 1 1 auto;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+
+    .piece-row {
+      height: 40px;
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 12px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .piece-row:hover {
+      background: var(--hover-bg);
+    }
+
+    .piece-row.selected,
+    .piece-row.selected:hover {
+      background: var(--selected-bg);
+      color: var(--selected-fg);
+    }
+
+    .key-hint {
+      flex: 0 0 20px;
+      height: 20px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--kbd-bg);
+      color: var(--kbd-fg);
+      border: 1px solid var(--kbd-border);
+      box-sizing: border-box;
+    }
+
+    .key-hint.empty {
+      visibility: hidden;
+    }
+
+    .piece-row.selected .key-hint {
+      background: rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+      border-color: rgba(255, 255, 255, 0.3);
+    }
+
+    .piece-label {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .piece-kind {
+      flex: 0 0 auto;
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--badge-bg);
+      color: var(--badge-fg);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .piece-row.selected .piece-kind {
+      background: rgba(255, 255, 255, 0.2);
+      color: var(--selected-muted);
+    }
+
+    .footer {
+      height: 39px;
+      flex: 0 0 39px;
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    #medium-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 8px;
+      border-radius: 5px;
+      border: 1px solid var(--kbd-border);
+      background: var(--kbd-bg);
+      color: var(--fg);
+      font: inherit;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    #medium-toggle.active {
+      background: var(--medium-on-bg);
+      color: var(--medium-on-fg);
+      border-color: transparent;
+    }
+
+    .footer-kbd {
+      font-weight: 700;
+      opacity: 0.85;
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div class="header">
+      <span>PASTE FORMATTED</span>
+      <span class="header-hint">Esc to cancel</span>
+    </div>
+    <ul id="list" role="listbox" aria-label="Clipboard pieces"></ul>
+    <div class="footer">
+      <button id="medium-toggle" type="button" aria-pressed="false"></button>
+      <span class="nav-hints">↑↓ Move · Enter Paste · 1–9 Quick pick</span>
+    </div>
+  </div>
+  <script src="picker.js"></script>
+</body>
+</html>
