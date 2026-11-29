@@ -1017,7 +1017,7 @@ A Claude code review of Tasks 1–9 found the issues below. Fix them all. Add th
 2. **Detection (BLOCKER).** In `detectSource`, after the `ours`/`empty` checks:
    - If `html` contains a tag from `h1-h6, p, table, ul, ol, li, strong, b, em, a, blockquote`, return `'html'`. Here `pre`/`code`/`span`/`div` alone do NOT count, so terminals that copy `<pre>` still go through the terminal check.
    - Then the terminal check, applied to text with **all code removed using `marked.lexer`** (drop every `code` token, including ones inside list items; joining the `raw` of the remaining top-level tokens is fine for nested items if you walk `tokens` recursively). The check uses the regex `/^\s*[┌└├│▎⏺●⎿]|┼/m`.
-   - The uniform-indent rule skips the first line when its indent is 0.
+   - The uniform-indent rule runs on that same code-stripped text, and skips the first line when its indent is 0.
    - Keep `'markdown'` as the default.
 3. **Pipes in table cells.**
    - Terminal tables: escape `|` as `\|` inside cell text when writing GFM.
