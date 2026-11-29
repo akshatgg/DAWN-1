@@ -998,3 +998,158 @@ test('writeText delegates', async () => {
 - [ ] **Step 3: Run `npm run dist:win`.** Expected: `dist/Clean Paste Setup 0.1.0.exe`. If it fails because Wine is missing, record the exact error in the README under "Building for Windows" and say it must be built on a Windows machine with `npm run dist:win`.
 - [ ] **Step 4: Run `npm test`** one final time. Expected: all pass.
 - [ ] **Step 5: Commit** with `git add -A && git commit -m "build: packaging for mac and windows, readme"`.
+
+---
+
+### Task 10: Code-review fixes
+
+A Claude code review of Tasks 1–9 found the issues below. Fix them all. Add the tests **verbatim** as new `test(...)` blocks appended to the named existing test files, so that no existing test is changed or removed (except the one `pasteCommand('darwin')` expectation, which is replaced as shown).
+
+**Files:** `src/core/terminal-repair.js`, `src/core/detect.js`, `src/core/html-to-markdown.js`, `src/core/pieces.js`, `src/core/pipeline.js`, `src/core/render.js`, `src/app/keystroke.js`, `src/app/picker-window.js`, `src/app/main.js`, `package.json`, `README.md`, and the tests named below.
+
+#### Fix rules
+
+1. **Terminal dedent (BLOCKER).** In `repairTerminal`:
+   - Normalise `\r\n?` to `\n` first.
+   - Strip a leading `●` marker exactly like `⏺` (Claude Code on Windows draws `●`).
+   - Compute `minIndent` over non-empty lines, skipping the first line when its indent is 0 and skipping lines matching `/^> /`. Use `reduce`, not `Math.min(...arr)`, because a large spread overflows the stack.
+   - Dedent each line by `Math.min(ownIndent, minIndent)`.
+2. **Detection (BLOCKER).** In `detectSource`, after the `ours`/`empty` checks:
+   - If `html` contains a tag from `h1-h6, p, table, ul, ol, li, strong, b, em, a, blockquote`, return `'html'`. Here `pre`/`code`/`span`/`div` alone do NOT count, so terminals that copy `<pre>` still go through the terminal check.
+   - Then the terminal check, applied to text with **all code removed using `marked.lexer`** (drop every `code` token, including ones inside list items; joining the `raw` of the remaining top-level tokens is fine for nested items if you walk `tokens` recursively). The check uses the regex `/^\s*[┌└├│▎⏺●⎿]|┼/m`.
+   - The uniform-indent rule skips the first line when its indent is 0.
+   - Keep `'markdown'` as the default.
+3. **Pipes in table cells.**
+   - Terminal tables: escape `|` as `\|` inside cell text when writing GFM.
+   - HTML: add a turndown rule for `TD`/`TH` (or post-process cells) so that a literal `|` in cell content becomes `\|`.
+4. **Google Docs HTML.**
+   - A `B` or `STRONG` with `id` starting `docs-internal-guid`, or an inline style containing `font-weight:normal` (ignore spaces), returns just its content (no `**`).
+   - A `SPAN` whose style has `font-weight:700` or `font-weight:bold` becomes `**content**` (skip it when the content is whitespace).
+   - Likewise `font-style:italic` → `*content*`.
+5. **No blank-line collapse inside code.** The final `\n{3,}` → `\n\n` collapse in `htmlToMarkdown` must not touch text inside fenced code blocks.
+6. **Lone table/code.** In `splitPieces`, skip a table or code piece whose trimmed `raw` equals the trimmed input. When the input's only non-space top-level token is a table, the `all` piece gets `kind: 'table'`; when it is code, `kind: 'code'`. The label stays `'Whole reply'`.
+7. **CRLF.** `prepare()` normalises `text` with `text.replace(/\r\n?/g, '\n')` before anything else.
+8. **Unsafe URLs.** In `render.js`, links and images whose href/src does not match `/^(https?:|mailto:|#|\/)/i` render as plain escaped text: the link text, or the alt text for images.
+9. **Picker labels are plain text.** Strip inline Markdown from section/table labels: `` ` ``, `**`, `__`, `*`, `_` emphasis markers, and `[text](url)` → `text`.
+10. **macOS keystroke without System Events.** Use CoreGraphics key events through the JXA ObjC bridge; this needs Accessibility only, with no Automation prompt. This replaces the darwin test expectation.
+11. **Picker robustness** (`picker-window.js`):
+    - After `show`, add `setTimeout(() => { if (pendingResolve && !win.isFocused()) cancelActive(); }, 300)`, so a picker that never got focus can't jam the app.
+    - `win.webContents.on('will-navigate', e => e.preventDefault())` and `win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))`.
+    - Add `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'">` to `picker.html`.
+12. **main.js hardening:**
+    - Wrap `globalShortcut.register` in try/catch, so an invalid accelerator also triggers the "Shortcut … is taken" notification.
+    - Add a `second-instance` handler that notifies `Clean Paste is already running — use the menu bar / tray icon.`
+    - On Windows, `tray.on('click', () => tray.popUpContextMenu())`.
+    - Set the quitting flag on `app.on('session-end')` as well as `before-quit`.
+    - Prompt for Accessibility only when not trusted **and** the setting `accessibilityPrompted` is not true; then save `accessibilityPrompted: true`. This is a new key, added by main.js on save; `defaultSettings` stays unchanged.
+13. **Windows build without NSIS.**
+    - On Apple Silicon, electron-builder's `makensis` cannot run (spawn error -86). Add a `zip` target for win x64 next to `nsis`, and make the script `"dist:win": "electron-builder --win zip"`.
+    - Keep `nsis` buildable on Windows with a new script `"dist:win-installer": "electron-builder --win nsis"`.
+    - The README explains both: the zip is portable (unzip, run `Clean Paste.exe`), and the installer must be built on Windows.
+
+#### Tests to append (verbatim)
+
+`test/terminal-repair.test.js`:
+```js
+test('first line without indent does not turn the reply into code', () => {
+  assert.equal(
+    repairTerminal('Pricing comparison\n\n  Here is a para that\n  wraps.\n\n  1. one\n  2. two'),
+    '### Pricing comparison\n\nHere is a para that wraps.\n\n1. one\n2. two'
+  );
+});
+test('windows marker and CRLF', () => {
+  assert.equal(repairTerminal('● Done it.\r\n\r\n  Second para\r\n  wraps here.'), 'Done it.\n\nSecond para wraps here.');
+});
+test('pipes inside terminal table cells are escaped', () => {
+  const md = repairTerminal('┌───────┬──────┐\n│ Expr  │ Note │\n├───────┼──────┤\n│ a | b │ pipe │\n└───────┴──────┘');
+  assert.match(md, /^\| a \\\| b \| pipe \|$/m);
+});
+```
+
+`test/detect.test.js`:
+```js
+test('web html with a tree code block stays html', () => {
+  assert.equal(detectSource({ text: 'Layout\nsrc/\n├── core/', html: '<p>Layout</p><pre><code>src/\n├── core/</code></pre>' }), 'html');
+});
+test('tilde fences and fences inside lists are ignored', () => {
+  assert.equal(detectSource({ text: '## Tree\n\n~~~\nsrc\n├── a.js\n~~~' }), 'markdown');
+  assert.equal(detectSource({ text: '1. Layout:\n   ```\n   src\n   └── a.js\n   ```' }), 'markdown');
+});
+test('windows claude code marker is terminal', () => {
+  assert.equal(detectSource({ text: '● Done it.\n  more text here' }), 'terminal');
+});
+test('terminal copy whose first line has no indent is terminal', () => {
+  assert.equal(detectSource({ text: 'Steps\n\n  1. One\n      • two' }), 'terminal');
+});
+```
+
+`test/html-to-markdown.test.js`:
+```js
+test('pipes inside html table cells are escaped', () => {
+  const md = htmlToMarkdown('<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td><code>a | b</code></td><td>x|y</td></tr></tbody></table>');
+  assert.match(md, /^\| `a \\\| b` \| x\\\|y \|$/m);
+});
+test('google docs wrapper does not add stray bold', () => {
+  const md = htmlToMarkdown('<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-abc"><p dir="ltr"><span style="font-weight:700;">Bold</span><span> plain </span><span style="font-style:italic;">it</span></p></b>');
+  assert.equal(md, '**Bold** plain *it*');
+});
+test('blank lines inside code blocks survive', () => {
+  assert.equal(htmlToMarkdown('<pre><code>a\n\n\n\nb</code></pre>'), '```\na\n\n\n\nb\n```');
+});
+```
+
+`test/pieces.test.js`:
+```js
+test('a lone table is one piece of kind table', () => {
+  const pieces = splitPieces('| A | B |\n|---|---|\n| 1 | 2 |\n');
+  assert.deepEqual(pieces.map((p) => [p.id, p.kind]), [['all', 'table']]);
+});
+test('a lone code block is one piece of kind code', () => {
+  assert.deepEqual(splitPieces('```js\nx\n```').map((p) => [p.id, p.kind]), [['all', 'code']]);
+});
+test('labels are plain text', () => {
+  const s = splitPieces('# Intro\n\nx\n\n## The `render()` **function**\n\ny').find((p) => p.kind === 'section');
+  assert.equal(s.label, 'Section: The render() function');
+});
+```
+
+`test/pipeline.test.js`:
+```js
+test('CRLF text is normalised and does not duplicate pieces', () => {
+  const r = prepare({ text: '# Title\r\n\r\nBody' });
+  assert.equal(r.markdown, '# Title\n\nBody');
+  assert.deepEqual(r.pieces.map((p) => p.id), ['all']);
+});
+test('a lone table in medium mode goes to the image path', () => {
+  const [all] = prepare({ text: '| A | B |\n|---|---|\n| 1 | 2 |' }).pieces;
+  assert.ok(buildOutput(all, { medium: true }).imageTableMarkdown);
+});
+```
+
+`test/render.test.js`:
+```js
+test('unsafe link and image urls are dropped', () => {
+  const html = renderHtml('[x](javascript:alert(1)) [y](https://ok.com) ![pic](javascript:z) [m](mailto:a@b.c)');
+  assert.doesNotMatch(html, /javascript:/);
+  assert.match(html, /<a href="https:\/\/ok\.com">y<\/a>/);
+  assert.match(html, /<a href="mailto:a@b\.c">m<\/a>/);
+  assert.match(html, />x /);
+  assert.match(html, /pic/);
+});
+```
+
+`test/keystroke.test.js`: **replace** the body of the `'mac waits for modifiers…'` test's expected args with:
+```js
+    args: [
+      '-l', 'JavaScript', '-e',
+      'ObjC.import("CoreGraphics"); for (let i = 0; i < 100 && ($.CGEventSourceFlagsState(1) & 0x1E0000); i++) delay(0.02); const s = $.CGEventSourceCreate(1); for (const down of [true, false]) { const e = $.CGEventCreateKeyboardEvent(s, 9, down); $.CGEventSetFlags(e, 0x100000); $.CGEventPost(0, e); }',
+    ],
+```
+and rename the test to `'mac waits for modifiers to be released, then posts Cmd+V key events'`. Do NOT run this script for real (it would paste into the terminal); its bridge calls were verified separately.
+
+- [ ] **Step 1:** Append the tests; run `npm test` and expect the new tests to FAIL.
+- [ ] **Step 2:** Implement fixes 1–13.
+- [ ] **Step 3:** `npm test`. Expected: all pass.
+- [ ] **Step 4:** `npm run self-test`. Expected: `SELFTEST OK`.
+- [ ] **Step 5:** `npm run dist:mac` then `codesign --verify --deep "dist/mac-arm64/Clean Paste.app"`, and `npm run dist:win`. Expected: `dist/Clean Paste-0.1.0-win.zip` exists.
+- [ ] **Step 6:** Commit with `git add -A && git commit -m "fix: code review fixes for detection, terminal repair, html, picker and packaging"`.
