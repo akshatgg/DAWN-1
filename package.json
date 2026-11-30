@@ -1,7 +1,7 @@
 {
   "name": "clean-paste",
   "productName": "Clean Paste",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Paste AI answers with real formatting into Notion, Confluence and Medium",
   "main": "src/app/main.js",
   "private": true,
