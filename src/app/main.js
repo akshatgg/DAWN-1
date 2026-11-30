@@ -14,9 +14,11 @@ const {
 } = require('electron');
 
 const { prepare } = require('../core/pipeline');
+const { autoConvert } = require('../core/auto');
 const settingsStore = require('./settings');
 const keystroke = require('./keystroke');
 const { createClipboardAdapter } = require('./clipboard-adapter');
+const { createClipboardWatcher } = require('./clipboard-watcher');
 const { runPasteFlow } = require('./paste-flow');
 const { renderTableImage } = require('./table-image');
 const { createPickerController } = require('./picker-window');
@@ -27,6 +29,7 @@ const APP_ID = 'com.akshatgg.cleanpaste';
 let tray = null;
 let picker = null;
 let statusWindow = null;
+let watcher = null;
 let currentSettings = null;
 let userDataDir = null;
 let flowRunning = false;
@@ -48,6 +51,7 @@ function showStatusWindow() {
     if (!statusWindow) {
       statusWindow = createStatusWindow({
         getShortcut: () => currentSettings?.shortcut,
+        getAutoFormat: () => currentSettings?.autoFormat !== false,
       });
     }
     statusWindow.show();
@@ -58,6 +62,15 @@ function rebuildTrayMenu() {
   if (!tray || !currentSettings) return;
 
   const menu = Menu.buildFromTemplate([
+    {
+      label: 'Format automatically on copy',
+      type: 'checkbox',
+      checked: currentSettings.autoFormat !== false,
+      click: (item) => {
+        saveAndSyncSettings({ ...currentSettings, autoFormat: item.checked });
+      },
+    },
+    { type: 'separator' },
     {
       label: 'Status & help…',
       click: () => showStatusWindow(),
@@ -98,6 +111,7 @@ function rebuildTrayMenu() {
 function saveAndSyncSettings(nextSettings) {
   currentSettings = nextSettings;
   rebuildTrayMenu();
+  statusWindow?.refresh?.();
   settingsStore.saveSettings(userDataDir, nextSettings);
 }
 
@@ -222,6 +236,7 @@ async function runSelfTest(filePath) {
 function handleQuitting() {
   isQuitting = true;
   clearTimeout(shortcutTimer);
+  watcher?.stop();
   picker?.markQuitting();
   statusWindow?.markQuitting();
 }
@@ -264,7 +279,18 @@ function initApp() {
     picker = createPickerController();
     statusWindow = createStatusWindow({
       getShortcut: () => currentSettings?.shortcut,
+      getAutoFormat: () => currentSettings?.autoFormat !== false,
     });
+
+    const clipboardAdapter = createClipboardAdapter(clipboard, ClipboardItem);
+    watcher = createClipboardWatcher({
+      readText: () => clipboardAdapter.readText(),
+      readHTML: () => clipboardAdapter.readHTML(),
+      write: (data) => clipboardAdapter.write(data),
+      convert: (c) => autoConvert({ ...c, medium: Boolean(currentSettings?.medium) }),
+      isEnabled: () => currentSettings?.autoFormat !== false && !flowRunning,
+    });
+    watcher.start();
 
     const iconName = process.platform === 'darwin' ? 'trayTemplate.png' : 'tray-win.png';
     const iconPath = path.join(__dirname, '..', '..', 'assets', iconName);

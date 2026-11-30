@@ -28,11 +28,11 @@ Then allow Clean Paste under **System Settings → Privacy & Security → Access
 ## How to use
 
 1. **Copy an AI answer** using `/copy` in Claude Code or `agy`, the Copy button in ChatGPT or Claude on the web, or normal mouse selection from a terminal or browser.
-2. **Paste formatted** in Notion, Confluence, or Medium by pressing `Ctrl+Cmd+V` on Mac or `Ctrl+Alt+Shift+V` on Windows (normal `Cmd+V` / `Ctrl+V` is unchanged). You can also trigger **Paste formatted** from the tray menu.
-3. **Pick a piece** if the answer has multiple parts (such as tables, sections, or code blocks): use the arrow keys or `1`–`9` to select a piece, press `Enter` for the highlighted row (defaulting to *Whole reply*), or press `Esc` to cancel. Single-piece replies skip the picker and paste immediately.
+2. **Paste as usual** with `Cmd+V` on Mac or `Ctrl+V` on Windows. Clean Paste automatically formats AI answers on your clipboard in the background (toggle **Format automatically on copy** in the tray menu), while leaving ordinary copies and plain text intact for terminals and code editors.
+3. **Pick a part** (optional): press `Ctrl+Cmd+V` on Mac or `Ctrl+Alt+Shift+V` on Windows (or choose **Paste formatted** from the tray menu) to pick a single table, section, or code block. Use the arrow keys or `1`–`9` to select a piece, `Enter` for the highlighted row (defaulting to *Whole reply*), or `Esc` to cancel. Single-piece replies skip the picker and paste immediately.
 4. **Medium mode**: Medium does not support HTML tables. Toggle **Tables as images (Medium)** in the tray menu or press `M` inside the picker (your choice is remembered):
-   - Picking a single table pastes it as a **PNG image**, which Medium accepts.
-   - Any other piece converts tables into aligned monospace code blocks.
+   - Picking a single table with the pick-a-part shortcut pastes it as a **PNG image**, which Medium accepts.
+   - Automatic formatting on copy and any other piece convert tables into aligned monospace code blocks.
 
 ## Accuracy
 

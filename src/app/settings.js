@@ -8,13 +8,14 @@ const SETTINGS_FILE = 'settings.json';
 /**
  * Return default application settings for the given platform.
  * @param {string} [platform]
- * @returns {{ shortcut: string, medium: boolean, openAtLogin: boolean }}
+ * @returns {{ shortcut: string, medium: boolean, openAtLogin: boolean, autoFormat: boolean }}
  */
 function defaultSettings(platform = process.platform) {
   return {
     shortcut: platform === 'darwin' ? 'Control+Command+V' : 'Control+Alt+Shift+V',
     medium: false,
     openAtLogin: false,
+    autoFormat: true,
   };
 }
 
@@ -23,7 +24,7 @@ function defaultSettings(platform = process.platform) {
  * when the file is missing or corrupt.
  * @param {string} dir
  * @param {string} [platform]
- * @returns {{ shortcut: string, medium: boolean, openAtLogin: boolean }}
+ * @returns {{ shortcut: string, medium: boolean, openAtLogin: boolean, autoFormat: boolean }}
  */
 function loadSettings(dir, platform = process.platform) {
   const defaults = defaultSettings(platform);

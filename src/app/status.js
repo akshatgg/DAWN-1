@@ -52,19 +52,29 @@ function formatShortcutLabel(shortcut, platform) {
 
 /**
  * Build the view model for the status window.
- * @param {{ platform: string, shortcut: string, accessibilityTrusted: boolean }} opts
+ * @param {{ platform: string, shortcut: string, accessibilityTrusted: boolean, autoFormat?: boolean }} opts
  * @returns {{ title: string, shortcutLabel: string, steps: string[], permission: { needed: boolean, ok: boolean, label: string } }}
  */
-function buildStatus({ platform, shortcut, accessibilityTrusted }) {
+function buildStatus({ platform, shortcut, accessibilityTrusted, autoFormat = false }) {
   const shortcutLabel = formatShortcutLabel(shortcut, platform);
+  const pasteLabel = platform === 'darwin' ? '⌘V' : 'Ctrl+V';
+
+  let permLabel = '';
+  if (platform === 'darwin') {
+    if (accessibilityTrusted) {
+      permLabel = 'Accessibility permission is on';
+    } else if (autoFormat) {
+      permLabel = 'Optional: turn on Accessibility to use the pick-a-part shortcut';
+    } else {
+      permLabel = 'Turn on Accessibility for Clean Paste so it can paste for you';
+    }
+  }
 
   const permission = platform === 'darwin'
     ? {
         needed: true,
         ok: Boolean(accessibilityTrusted),
-        label: accessibilityTrusted
-          ? 'Accessibility permission is on'
-          : 'Turn on Accessibility for Clean Paste so it can paste for you',
+        label: permLabel,
       }
     : {
         needed: false,
@@ -72,13 +82,17 @@ function buildStatus({ platform, shortcut, accessibilityTrusted }) {
         label: '',
       };
 
+  const pasteStep = autoFormat
+    ? `Press ${pasteLabel} as usual — or ${shortcutLabel} to pick one part`
+    : `Press ${shortcutLabel} instead of normal paste`;
+
   return {
     title: 'Clean Paste is running',
     shortcutLabel,
     steps: [
       'Copy an AI answer (or select part of it) as usual',
       'Click where you want it — Notion, Confluence, Medium',
-      `Press ${shortcutLabel} instead of normal paste`,
+      pasteStep,
     ],
     permission,
   };

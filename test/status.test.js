@@ -27,3 +27,9 @@ test('windows status', () => {
   assert.equal(s.shortcutLabel, 'Ctrl+Alt+Shift+V');
   assert.deepEqual(s.permission, { needed: false, ok: true, label: '' });
 });
+
+test('auto-format status on mac', () => {
+  const s = buildStatus({ platform: 'darwin', shortcut: 'Control+Command+V', accessibilityTrusted: false, autoFormat: true });
+  assert.equal(s.steps[2], 'Press ⌘V as usual — or ⌃⌘V to pick one part');
+  assert.match(s.permission.label, /^Optional:/);
+});

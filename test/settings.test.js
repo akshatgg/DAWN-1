@@ -9,7 +9,7 @@ const { defaultSettings, loadSettings, saveSettings } = require('../src/app/sett
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'cp-settings-'));
 
 test('platform defaults', () => {
-  assert.deepEqual(defaultSettings('darwin'), { shortcut: 'Control+Command+V', medium: false, openAtLogin: false });
+  assert.deepEqual(defaultSettings('darwin'), { shortcut: 'Control+Command+V', medium: false, openAtLogin: false, autoFormat: true });
   assert.equal(defaultSettings('win32').shortcut, 'Control+Alt+Shift+V');
 });
 test('missing file gives defaults', () => {
