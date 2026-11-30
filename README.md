@@ -4,14 +4,24 @@ Clean Paste is a lightweight macOS menu bar and Windows system tray app that tur
 
 ## Install on Mac
 
-1. Open the `.dmg` (`Clean Paste-0.1.0-arm64.dmg` for Apple Silicon or `Clean Paste-0.1.0.dmg` for Intel) and drag **Clean Paste** to **Applications**.
+**With Homebrew (easiest):**
+
+```bash
+brew install --cask akshatgg/tap/clean-paste
+```
+
+Then allow Clean Paste under **System Settings → Privacy & Security → Accessibility**, so it can press `Cmd+V` for you.
+
+**By hand:** download the DMG from [Releases](https://github.com/akshatgg/clean-paste/releases).
+
+1. Open the `.dmg` (`Clean-Paste-0.1.0-arm64.dmg` for Apple Silicon or `Clean-Paste-0.1.0-x64.dmg` for Intel) and drag **Clean Paste** to **Applications**.
 2. The app is unsigned. Open it once from Applications, then open **System Settings → Privacy & Security** and click **Open Anyway** (right-click → Open no longer bypasses Gatekeeper on macOS 15+).
 3. Allow Clean Paste under **System Settings → Privacy & Security → Accessibility** so Clean Paste can press `Cmd+V` for you after formatting the clipboard.
 4. After installing a new build, you may need to re-grant **Accessibility** permission in System Settings.
 
 ## Install on Windows
 
-- **Portable ZIP:** Unzip `Clean Paste-0.1.0-win.zip` and run `Clean Paste.exe`.
+- **Portable ZIP:** Download `Clean-Paste-0.1.0-win-x64.zip` from [Releases](https://github.com/akshatgg/clean-paste/releases), unzip it and run `Clean Paste.exe`.
 - **Installer:** Run `Clean Paste Setup 0.1.0.exe` (must be built on Windows).
 - If Windows SmartScreen appears, click **More info** → **Run anyway**.
 
