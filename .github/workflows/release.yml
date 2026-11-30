@@ -165,10 +165,17 @@ jobs:
 
           $proc = Start-Process $exe -ArgumentList "/S" -Wait -PassThru
           if ($proc.ExitCode -ne 0) { Write-Error "installer exited $($proc.ExitCode)"; exit 1 }
-          $app = Join-Path $env:LOCALAPPDATA "Programs/Clean Paste"
-          if (-not (Test-Path "$app/Clean Paste.exe")) { Write-Error "Clean Paste.exe not installed in $app"; exit 1 }
-          $uninstaller = Get-ChildItem $app -Filter "Uninstall Clean Paste.exe" | Select-Object -First 1
-          if ($uninstaller) { Start-Process $uninstaller.FullName -ArgumentList "/S" -Wait }
+          $programs = Join-Path $env:LOCALAPPDATA "Programs"
+          $installed = Get-ChildItem $programs -File -Recurse -Filter "Clean Paste.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $installed) {
+            $contents = if (Test-Path $programs) { (Get-ChildItem $programs -Force | Select-Object -ExpandProperty Name) -join ", " } else { "<missing>" }
+            if (-not $contents) { $contents = "<empty>" }
+            Write-Error "Clean Paste.exe not found under $programs (contents: $contents)"
+            exit 1
+          }
+          Write-Host "Found: $($installed.FullName)"
+          $uninstaller = Join-Path $installed.DirectoryName "Uninstall Clean Paste.exe"
+          if (Test-Path $uninstaller) { Start-Process $uninstaller -ArgumentList "/S" -Wait }
           Write-Host "installer verified"
 
       - uses: actions/upload-artifact@v4
