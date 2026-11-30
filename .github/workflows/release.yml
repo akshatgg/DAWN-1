@@ -1,0 +1,317 @@
+name: Release
+
+# Builds the installers -- macOS (Apple Silicon + Intel DMGs) and Windows
+# (NSIS installer + portable ZIP) -- publishes them as a GitHub Release, and
+# updates the Homebrew cask to point at the new DMGs.
+#
+# Two ways to cut a release:
+#
+#   From your machine   npm run release:patch      (or :minor / :major)
+#                       bumps package.json, tags, pushes, and this runs.
+#
+#   From GitHub         Actions -> Release -> Run workflow, and type a version
+#                       such as 0.2.0. Leave it blank to build without
+#                       publishing anything.
+#
+# Optional secrets:
+#   HOMEBREW_TAP_TOKEN   a token that can push to akshatgg/homebrew-tap; with
+#                        it the cask updates itself, without it the job
+#                        uploads clean-paste.rb as a workflow artifact.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, e.g. 0.2.0 — leave blank to build without publishing'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.decide.outputs.version }}
+      publish: ${{ steps.decide.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: decide
+        name: Decide the version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          pkg="$(node -p "require('./package.json').version")"
+
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            # Tag push: the tag is authoritative, and package.json must agree.
+            version="${GITHUB_REF_NAME#v}"
+            publish=true
+            if [ "$version" != "$pkg" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match package.json ($pkg)."
+              echo "::error::Run: npm version $version --no-git-tag-version, commit, then re-tag."
+              exit 1
+            fi
+          elif [ -n "$INPUT_VERSION" ]; then
+            version="$INPUT_VERSION"            # manual run, version given
+            publish=true
+          else
+            version="$pkg"                      # manual run, build only
+            publish=false
+          fi
+
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::'$version' is not a version number. Use 0.2.0, not v0.2.0."
+            exit 1
+          fi
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "version $version, publish $publish"
+
+      - name: Refuse a version that already exists
+        if: steps.decide.outputs.publish == 'true' && github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v${{ steps.decide.outputs.version }}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::v${{ steps.decide.outputs.version }} already exists. Choose a higher version."
+            exit 1
+          fi
+
+  macos:
+    needs: [prepare]
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set version to ${{ needs.prepare.outputs.version }}
+        run: npm version "${{ needs.prepare.outputs.version }}" --no-git-tag-version --allow-same-version
+
+      - run: npm ci
+      - run: npm test
+
+      - name: Build DMGs
+        run: npx electron-builder --mac dmg --arm64 --x64 --publish never
+
+      - name: Verify the DMGs
+        run: |
+          set -euo pipefail
+          v="${{ needs.prepare.outputs.version }}"
+          for arch in arm64 x64; do
+            dmg="dist/Clean-Paste-${v}-${arch}.dmg"
+            test -f "$dmg" || { echo "::error::$dmg was not produced"; exit 1; }
+            ls -lh "$dmg"
+            mnt="$(mktemp -d)"
+            hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg" >/dev/null
+            codesign --verify --strict --deep "$mnt/Clean Paste.app"
+            hdiutil detach "$mnt" >/dev/null
+            rmdir "$mnt"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  windows:
+    needs: [prepare]
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set version to ${{ needs.prepare.outputs.version }}
+        run: npm version "${{ needs.prepare.outputs.version }}" --no-git-tag-version --allow-same-version
+
+      - run: npm ci
+      - run: npm test
+
+      - name: Build installer and portable zip
+        run: npx electron-builder --win nsis zip --x64 --publish never
+
+      - name: Verify the installer and zip
+        shell: pwsh
+        run: |
+          $v = "${{ needs.prepare.outputs.version }}"
+          $exe = "dist/Clean-Paste-Setup-$v-x64.exe"
+          if (-not (Test-Path $exe)) { Write-Error "$exe was not produced"; exit 1 }
+          Get-Item $exe | Format-List Name, Length
+
+          $zip = "dist/Clean-Paste-$v-win-x64.zip"
+          if (-not (Test-Path $zip)) {
+            $fallback = Get-ChildItem "dist" -Filter "*.zip" | Select-Object -First 1
+            if (-not $fallback) { Write-Error "Windows zip was not produced"; exit 1 }
+            Move-Item $fallback.FullName $zip
+          }
+          Get-Item $zip | Format-List Name, Length
+
+          $proc = Start-Process $exe -ArgumentList "/S" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { Write-Error "installer exited $($proc.ExitCode)"; exit 1 }
+          $app = Join-Path $env:LOCALAPPDATA "Programs/Clean Paste"
+          if (-not (Test-Path "$app/Clean Paste.exe")) { Write-Error "Clean Paste.exe not installed in $app"; exit 1 }
+          $uninstaller = Get-ChildItem $app -Filter "Uninstall Clean Paste.exe" | Select-Object -First 1
+          if ($uninstaller) { Start-Process $uninstaller.FullName -ArgumentList "/S" -Wait }
+          Write-Host "installer verified"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/Clean-Paste-Setup-${{ needs.prepare.outputs.version }}-x64.exe
+            dist/Clean-Paste-${{ needs.prepare.outputs.version }}-win-x64.zip
+          if-no-files-found: error
+
+  release:
+    needs: [prepare, macos, windows]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts }
+
+      - name: Verify artifacts arrived
+        run: |
+          set -euo pipefail
+          v="${{ needs.prepare.outputs.version }}"
+          find artifacts -type f \( -name '*.dmg' -o -name '*.exe' -o -name '*.zip' \) -print
+          dmg_count=$(find artifacts -type f -name '*.dmg' | wc -l)
+          test "$dmg_count" -eq 2 || { echo "::error::expected 2 DMGs, found $dmg_count"; exit 1; }
+          test -f "artifacts/macos/Clean-Paste-${v}-arm64.dmg" || { echo "::error::arm64 DMG is missing"; exit 1; }
+          test -f "artifacts/macos/Clean-Paste-${v}-x64.dmg" || { echo "::error::x64 DMG is missing"; exit 1; }
+          test -f "artifacts/windows/Clean-Paste-Setup-${v}-x64.exe" || { echo "::error::Windows installer is missing"; exit 1; }
+          test -f "artifacts/windows/Clean-Paste-${v}-win-x64.zip" || { echo "::error::Windows zip is missing"; exit 1; }
+
+      # A manual run chose the version, so write it back to the repository and
+      # create the tag. Pushes made with GITHUB_TOKEN do not trigger workflows,
+      # so this cannot start a second release run.
+      - name: Record the version in the repository
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          v="${{ needs.prepare.outputs.version }}"
+          if [ "$(node -p "require('./package.json').version")" != "$v" ]; then
+            git config user.name  "akshatgg"
+            git config user.email "akshatgg@users.noreply.github.com"
+            npm version "$v" --no-git-tag-version
+            git commit -am "Release $v"
+            git push origin main
+          fi
+          git tag -f "v$v"
+          git push -f origin "v$v"
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.prepare.outputs.version }}
+          name: Clean Paste ${{ needs.prepare.outputs.version }}
+          files: |
+            artifacts/macos/Clean-Paste-${{ needs.prepare.outputs.version }}-arm64.dmg
+            artifacts/macos/Clean-Paste-${{ needs.prepare.outputs.version }}-x64.dmg
+            artifacts/windows/Clean-Paste-Setup-${{ needs.prepare.outputs.version }}-x64.exe
+            artifacts/windows/Clean-Paste-${{ needs.prepare.outputs.version }}-win-x64.zip
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          body: |
+            ## Install
+
+            **macOS 13 Ventura or later** — with [Homebrew](https://brew.sh):
+
+            ```
+            brew install --cask akshatgg/tap/clean-paste
+            ```
+
+            No Homebrew yet? Install it first:
+
+            ```
+            /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+            ```
+
+            Homebrew installs and opens it with nothing to click through. The
+            DMGs below work too — **Clean-Paste-${{ needs.prepare.outputs.version }}-arm64.dmg**
+            for Apple Silicon, **Clean-Paste-${{ needs.prepare.outputs.version }}-x64.dmg**
+            for Intel — but the app is not notarized yet, so a downloaded copy
+            is refused until you approve it once in System Settings → Privacy &
+            Security → **Open Anyway**.
+
+            On first use, grant **Accessibility** permission under **System
+            Settings → Privacy & Security → Accessibility** so Clean Paste can
+            press `Cmd+V` for you.
+
+            **Windows 10 or Windows 11, 64-bit** — run
+            **Clean-Paste-Setup-${{ needs.prepare.outputs.version }}-x64.exe**
+            (installer) or unzip **Clean-Paste-${{ needs.prepare.outputs.version }}-win-x64.zip**
+            (portable). The binaries aren't code-signed yet, so SmartScreen may
+            say "Windows protected your PC": click **More info**, then
+            **Run anyway**.
+
+            ## How to use
+
+            Copy any AI answer as usual, then press `Ctrl+Cmd+V` (macOS) or
+            `Ctrl+Alt+Shift+V` (Windows) instead of normal paste.
+
+  homebrew:
+    needs: [prepare, release]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts }
+
+      # Hashed from the exact files just released, not re-downloaded.
+      - name: Generate the cask
+        run: node scripts/update-cask.js --version "${{ needs.prepare.outputs.version }}" --dmg-dir artifacts --out dist/clean-paste.rb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homebrew-cask
+          path: dist/clean-paste.rb
+
+      - name: Update akshatgg/homebrew-tap
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::warning::HOMEBREW_TAP_TOKEN is not set, so the tap was not updated. Copy the homebrew-cask artifact to Casks/clean-paste.rb in akshatgg/homebrew-tap, or run: npm run cask:update"
+            exit 0
+          fi
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/akshatgg/homebrew-tap.git" tap
+          mkdir -p tap/Casks
+          cp dist/clean-paste.rb tap/Casks/clean-paste.rb
+          cd tap
+          if git diff --quiet -- Casks/clean-paste.rb && ! git ls-files --others --exclude-standard | grep -q .; then
+            echo "cask already current"
+            exit 0
+          fi
+          git config user.name  "akshatgg"
+          git config user.email "akshatgg@users.noreply.github.com"
+          git add Casks/clean-paste.rb
+          git commit -m "clean-paste ${{ needs.prepare.outputs.version }}"
+          git push origin HEAD

@@ -22,7 +22,7 @@ Then allow Clean Paste under **System Settings → Privacy & Security → Access
 ## Install on Windows
 
 - **Portable ZIP:** Download `Clean-Paste-0.1.0-win-x64.zip` from [Releases](https://github.com/akshatgg/clean-paste/releases), unzip it and run `Clean Paste.exe`.
-- **Installer:** Run `Clean Paste Setup 0.1.0.exe` (must be built on Windows).
+- **Installer:** Run `Clean-Paste-Setup-0.1.0-x64.exe` (must be built on Windows).
 - If Windows SmartScreen appears, click **More info** → **Run anyway**.
 
 ## How to use
@@ -81,9 +81,9 @@ npm run dist:win-installer
 
 ### Building for Windows
 
-`npm run dist:win` builds the portable Windows ZIP (`dist/Clean Paste-0.1.0-win.zip`), which can be built on macOS as well as Windows—unzip it and run `Clean Paste.exe`.
+`npm run dist:win` builds the portable Windows ZIP (`dist/Clean-Paste-0.1.0-win-x64.zip`), which can be built on macOS as well as Windows—unzip it and run `Clean Paste.exe`.
 
-Building the Windows NSIS installer (`Clean Paste Setup 0.1.0.exe`) on Apple Silicon fails because `electron-builder`'s bundled `makensis` binary cannot run on this host (`spawn Unknown system error -86`). The NSIS installer must be built on a Windows machine with:
+Building the Windows NSIS installer (`Clean-Paste-Setup-0.1.0-x64.exe`) on Apple Silicon fails because `electron-builder`'s bundled `makensis` binary cannot run on this host (`spawn Unknown system error -86`). The NSIS installer must be built on a Windows machine with:
 
 ```sh
 npm run dist:win-installer
@@ -112,3 +112,12 @@ node bin/convert.js --text test/fixtures/source.md --piece section-1 --medium
 # Convert an HTML selection file
 node bin/convert.js --html test/fixtures/chatgpt-selection.html --out markdown
 ```
+
+## Releasing
+
+Cut a release either from your machine or from GitHub Actions:
+
+- **From your machine:** run `npm run release:patch` (or `npm run release:minor` / `npm run release:major`). This bumps `package.json` and `package-lock.json`, creates a `v<version>` tag, and pushes to trigger the Release workflow.
+- **From GitHub:** open **Actions → Release → Run workflow**, enter a version such as `0.2.0` to build, tag, and publish a GitHub Release, or leave the version blank to build the installers without publishing.
+
+The optional `HOMEBREW_TAP_TOKEN` repository secret (a token with push access to `akshatgg/homebrew-tap`) lets the workflow update `Casks/clean-paste.rb` automatically after a release. Without it, the workflow still uploads `clean-paste.rb` as the `homebrew-cask` artifact so you can copy it to the tap by hand (or generate it locally from DMGs in `dist/` with `npm run cask:update`).

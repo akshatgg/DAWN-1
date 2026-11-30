@@ -14,7 +14,11 @@
     "icons": "node scripts/make-icons.js",
     "dist:mac": "electron-builder --mac",
     "dist:win": "electron-builder --win zip --x64",
-    "dist:win-installer": "electron-builder --win nsis --x64"
+    "dist:win-installer": "electron-builder --win nsis --x64",
+    "release:patch": "npm version patch -m \"Release %s\" && git push --follow-tags",
+    "release:minor": "npm version minor -m \"Release %s\" && git push --follow-tags",
+    "release:major": "npm version major -m \"Release %s\" && git push --follow-tags",
+    "cask:update": "node scripts/update-cask.js"
   },
   "engines": {
     "node": ">=20"
@@ -42,6 +46,7 @@
     "mac": {
       "category": "public.app-category.productivity",
       "identity": "-",
+      "artifactName": "Clean-Paste-${version}-${arch}.${ext}",
       "target": [
         {
           "target": "dmg",
@@ -64,6 +69,7 @@
       }
     },
     "win": {
+      "artifactName": "Clean-Paste-${version}-win-${arch}.${ext}",
       "target": [
         {
           "target": "nsis",
@@ -82,6 +88,7 @@
       "signAndEditExecutable": false
     },
     "nsis": {
+      "artifactName": "Clean-Paste-Setup-${version}-x64.${ext}",
       "oneClick": true,
       "perMachine": false
     }
