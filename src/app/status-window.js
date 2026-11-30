@@ -13,7 +13,7 @@ const ACCESSIBILITY_URL = 'x-apple.systempreferences:com.apple.preference.securi
 /**
  * Create and manage a lazily-created, reusable status BrowserWindow.
  * @param {{ getShortcut?: () => string, getAutoFormat?: () => boolean }} [opts]
- * @returns {{ show(): Promise<void>, refresh(): void, markQuitting(): void }}
+ * @returns {{ show(): Promise<void>, refresh(): void, markQuitting(): void, window(): BrowserWindow | null }}
  */
 function createStatusWindow({ getShortcut, getAutoFormat } = {}) {
   let win = null;
@@ -135,6 +135,7 @@ function createStatusWindow({ getShortcut, getAutoFormat } = {}) {
     markQuitting() {
       isQuitting = true;
     },
+    window: () => win,
   };
 }
 

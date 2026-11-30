@@ -76,24 +76,24 @@
       : 'Clean Paste lives in the system tray (click ^ near the clock).';
   }
 
-  window.status.onData(render);
+  window.cleanPasteStatus.onData(render);
 
   openAccBtn.addEventListener('click', () => {
-    window.status.openAccessibility();
+    window.cleanPasteStatus.openAccessibility();
   });
 
   gotItBtn.addEventListener('click', () => {
-    window.status.hide();
+    window.cleanPasteStatus.hide();
   });
 
   quitBtn.addEventListener('click', () => {
-    window.status.quit();
+    window.cleanPasteStatus.quit();
   });
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       event.preventDefault();
-      window.status.hide();
+      window.cleanPasteStatus.hide();
     }
   });
 })();

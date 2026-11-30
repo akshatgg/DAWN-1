@@ -225,7 +225,32 @@ async function runSelfTest(filePath) {
       throw new Error(`Invalid rendered table image size: ${JSON.stringify(size)}`);
     }
 
-    console.log(`SELFTEST OK html=${html.length} image=${size.width}x${size.height}`);
+    const testStatusWindow = createStatusWindow({
+      getShortcut: () => currentSettings?.shortcut,
+      getAutoFormat: () => currentSettings?.autoFormat !== false,
+    });
+    try {
+      await testStatusWindow.show();
+      await sleep(300);
+      const win = testStatusWindow.window();
+      if (!win || win.isDestroyed()) {
+        throw new Error('status window empty');
+      }
+      const statusResult = await win.webContents.executeJavaScript(
+        'document.getElementById("title").textContent + "|" + document.querySelectorAll("#steps li, #steps > *").length',
+      );
+      if (statusResult !== 'Clean Paste is running|3') {
+        throw new Error('status window empty');
+      }
+    } finally {
+      testStatusWindow.markQuitting();
+      const win = testStatusWindow.window();
+      if (win && !win.isDestroyed()) {
+        win.destroy();
+      }
+    }
+
+    console.log(`SELFTEST OK html=${html.length} image=${size.width}x${size.height} status=ok`);
     app.exit(0);
   } catch (err) {
     console.error(`SELFTEST FAIL ${err && err.message ? err.message : String(err)}`);
