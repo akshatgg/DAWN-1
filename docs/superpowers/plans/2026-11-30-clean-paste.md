@@ -1364,3 +1364,78 @@ test('cli fails clearly when a dmg is missing', () => {
 - [ ] **Step 3:** Write `.gitattributes`, both workflows, the `package.json` changes and the README section.
 - [ ] **Step 4:** Validate the YAML: `node -e "require('fs').readFileSync('.github/workflows/release.yml','utf8')"` and `ruby -ryaml -e 'YAML.load_file(".github/workflows/release.yml"); YAML.load_file(".github/workflows/ci.yml"); puts "yaml ok"'`.
 - [ ] **Step 5:** Commit with `git add -A && git commit -m "ci: release pipeline with homebrew cask"`.
+
+---
+
+### Task 13: A visible "it's running" window
+
+**User report:** "if I open the app, nothing happens." It's a menu-bar-only app (`LSUIElement`). On notched MacBooks the tray icon is often hidden behind the notch, and opening the app again (Finder, Spotlight, Launchpad) shows nothing, because the second instance just quits. Users think the app is broken.
+
+**Files:**
+- Create: `src/app/status.js` (pure, no electron), `src/app/status-window.js`, `src/app/status/status.html`, `src/app/status/status.js`, `src/app/status/preload.js`, `test/status.test.js`
+- Modify: `src/app/main.js`
+
+**Interfaces:**
+- `buildStatus({ platform, shortcut, accessibilityTrusted })` returns `{ title, shortcutLabel, steps: string[], permission: { needed: boolean, ok: boolean, label: string } }`.
+  - **`shortcutLabel`:** on darwin, the accelerator shown with symbols: `Control+Command+V` becomes `⌃⌘V` (Control `⌃`, Command `⌘`, Alt/Option `⌥`, Shift `⇧`, joined with no separator, key upper-case). Elsewhere, the accelerator with `+` kept and `Control` written `Ctrl`: `Control+Alt+Shift+V` becomes `Ctrl+Alt+Shift+V`.
+  - **`title`:** always `'Clean Paste is running'`.
+  - **`permission`, darwin:**
+    - Trusted: `{ needed: true, ok: true, label: 'Accessibility permission is on' }`.
+    - Not trusted: `{ needed: true, ok: false, label: 'Turn on Accessibility for Clean Paste so it can paste for you' }`.
+  - **`permission`, win32:** `{ needed: false, ok: true, label: '' }`.
+  - **`steps`:** exactly 3 strings: `'Copy an AI answer (or select part of it) as usual'`, `'Click where you want it — Notion, Confluence, Medium'`, `` `Press ${shortcutLabel} instead of normal paste` ``.
+- **The status window** (`status-window.js`, `createStatusWindow()` returning `{ show() }`):
+  - Size 440×360, `resizable: false`, frame on (normal titlebar), centred, `contextIsolation`, no `nodeIntegration`, created lazily and reused.
+  - On close it hides (unless quitting).
+  - `show()` recomputes the status each time, from `systemPreferences.isTrustedAccessibilityClient(false)` on darwin and the current settings, sends it over IPC `status:data`, and shows and focuses the window. On macOS, call `app.focus({ steal: true })` first.
+  - The page shows the title with a green check, the 3 numbered steps with the shortcut in a `<kbd>` style, and the permission row (green check or amber warning).
+  - When `!ok`, an **Open Accessibility settings** button sends IPC `status:open-accessibility`. Main opens `x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility` with `shell.openExternal`.
+  - A small note: on Mac, "Can't see the icon? The menu bar may hide it behind the notch — Clean Paste still works." On Windows, "Clean Paste lives in the system tray (click ^ near the clock)."
+  - Buttons: **Got it** (hides) and **Quit Clean Paste** (sends `status:quit`).
+  - It must also re-check the permission whenever the window regains focus (`focus` event → resend data), so the row turns green after the user enables it.
+  - CSP meta like `picker.html`. Labels are set with `textContent` only.
+  - Light and dark via `prefers-color-scheme`.
+- **`main.js`:**
+  - Show the status window on **first launch** (when the settings have no `welcomed: true`; then save `welcomed: true`).
+  - Show it on `second-instance` (replacing the notification).
+  - Show it on macOS `app.on('activate')`.
+  - Add a tray menu item `Status & help…` at the top, which also replaces `How to use…`.
+
+**Test `test/status.test.js` (verbatim):**
+```js
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { buildStatus } = require('../src/app/status');
+
+test('mac status with permission', () => {
+  const s = buildStatus({ platform: 'darwin', shortcut: 'Control+Command+V', accessibilityTrusted: true });
+  assert.equal(s.title, 'Clean Paste is running');
+  assert.equal(s.shortcutLabel, '⌃⌘V');
+  assert.deepEqual(s.permission, { needed: true, ok: true, label: 'Accessibility permission is on' });
+  assert.equal(s.steps.length, 3);
+  assert.equal(s.steps[2], 'Press ⌃⌘V instead of normal paste');
+});
+
+test('mac status without permission', () => {
+  const s = buildStatus({ platform: 'darwin', shortcut: 'Control+Command+V', accessibilityTrusted: false });
+  assert.equal(s.permission.ok, false);
+  assert.match(s.permission.label, /Turn on Accessibility/);
+});
+
+test('mac symbols for option and shift', () => {
+  assert.equal(buildStatus({ platform: 'darwin', shortcut: 'Shift+Alt+Command+P', accessibilityTrusted: true }).shortcutLabel, '⇧⌥⌘P');
+});
+
+test('windows status', () => {
+  const s = buildStatus({ platform: 'win32', shortcut: 'Control+Alt+Shift+V', accessibilityTrusted: false });
+  assert.equal(s.shortcutLabel, 'Ctrl+Alt+Shift+V');
+  assert.deepEqual(s.permission, { needed: false, ok: true, label: '' });
+});
+```
+
+- [ ] **Step 1:** Write the test and run it. Expected: FAIL.
+- [ ] **Step 2:** Implement `status.js`. Run `npm test`; expected: all pass.
+- [ ] **Step 3:** Implement the window, page and `main.js` wiring.
+- [ ] **Step 4:** Run `npm test` and `npm run self-test`. Expected: all pass and `SELFTEST OK`.
+- [ ] **Step 5:** Commit if permitted; otherwise leave the work uncommitted and say so.
