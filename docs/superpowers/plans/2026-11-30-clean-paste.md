@@ -1589,3 +1589,89 @@ test('auto-format status on mac', () => {
 - [ ] **Step 3:** Run `npm test` and `npm run self-test`. Expected: all pass and `SELFTEST OK`.
 - [ ] **Step 4:** Update `README.md` "How to use": copy as usual and press normal paste. Mention the tray toggle and the pick-a-part shortcut.
 - [ ] **Step 5:** Commit if permitted; otherwise leave the work uncommitted and say so.
+
+---
+
+### Task 15: Landing page at paste.akshatgg.in
+
+A static site in `web/`, deployed on Vercel, with the same structure as `akshatgg/loupe/web`. **Only create files under `web/`.** No build step, no frameworks, no JS libraries, no analytics or trackers. Fonts from Google Fonts are allowed. Product facts must match the README; don't invent features.
+
+**Files:** `web/index.html`, `web/style.css`, `web/site.js`, `web/vercel.json`, `web/og.html` (a 1200×630 social card layout; the reviewer renders it to `og.png`), `web/robots.txt`, `web/sitemap.xml`, `web/site.webmanifest`. The icons (`icon-512.png`, `icon-192.png`, `apple-touch-icon.png`, `favicon-32.png`) and `og.png` are produced by the reviewer. Reference them by those names.
+
+**Design direction:** dark, calm, precise, a sibling of Loupe but with its own accent.
+- Ground `#141416`, raised `#1c1c20`.
+- Ink `#ececf1`, secondary `#b4b4bf`.
+- Accent indigo `#818cf8`, with `#4f46e5` for buttons (the app icon's colour).
+- Terminal green `#7ee787` used only inside the terminal mock.
+- Fonts: "Inter Tight" (or Archivo) for display and text, and a system monospace stack for terminal and code.
+- Generous spacing, max width 1120px, responsive down to 360px, no horizontal scroll. Respect `prefers-reduced-motion`.
+
+**Page sections (in order):**
+1. **Header:** wordmark "Clean Paste" plus links "How it works", "Download", "GitHub" (https://github.com/akshatgg/clean-paste).
+2. **Hero:**
+   - H1: **"Your AI answers, pasted properly."**
+   - Subtitle: "Copy from Claude Code, agy, ChatGPT or Claude. Paste into Notion, Confluence or Medium with real tables, headings and lists, not pipes and asterisks."
+   - Primary CTA "Download for Mac". Secondary "Windows".
+   - A copyable code box: `brew install --cask akshatgg/tap/clean-paste` with a Copy button (`navigator.clipboard.writeText`, button label → "Copied").
+   - Small print: "Free and open source · macOS 13+ · Windows 10/11".
+3. **Before / after demo** (pure HTML/CSS, no images). Two panels side by side (stacked on mobile):
+   - **Left:** a terminal window mock with three dots, showing this exact box-drawn table in monospace:
+     ```
+     ┌──────┬───────────┬──────────────────────┐
+     │ Plan │   Price   │ Best for             │
+     ├──────┼───────────┼──────────────────────┤
+     │ Free │ $0        │ Trying it out        │
+     │ Pro  │ $20/month │ Individuals          │
+     │ Team │ $50/month │ Small teams          │
+     └──────┴───────────┴──────────────────────┘
+     ```
+   - **Right:** a document mock with a light page (`#ffffff` with dark ink, a deliberate contrast inside the dark site) and a segmented toggle **"Normal paste" | "Clean Paste"** (default: Clean Paste).
+     - "Normal paste" shows the broken result: the same box characters as one ugly run-on paragraph in a proportional font.
+     - "Clean Paste" shows a real rendered `<table>` with a heading "Pricing" above it.
+     - The toggle uses buttons with `aria-pressed` and works by keyboard.
+4. **How it works** (3 numbered steps):
+   - "Copy as usual: `/copy`, the Copy button, or select with your mouse."
+   - "Paste with ⌘V. Clean Paste has already added a formatted version."
+   - "Want just one table? Press ⌃⌘V and pick it from the list."
+5. **Works with:** two rows of plain text chips (no brand logos).
+   - "Copy from": Claude Code · agy · ChatGPT · Claude · any terminal
+   - "Paste into": Notion · Confluence · Medium · Google Docs
+6. **Features** (6 cards, each with an icon drawn in inline SVG; no icon libraries):
+   - **Fixes terminal tables:** box-drawn tables, wrapped lines and ⏺ markers become clean Markdown.
+   - **Normal ⌘V just works:** formatting is added on copy; plain-text apps still get your original text.
+   - **Pick one part:** ⌃⌘V opens a list of tables, sections and code blocks.
+   - **Medium mode:** Medium has no tables, so a table becomes an image or aligned text.
+   - **Private by design:** everything happens on your computer; nothing is sent anywhere.
+   - **Mac and Windows:** menu bar or system tray, Homebrew or installer.
+7. **Download (`id="download"`):**
+   - Mac: buttons "Apple Silicon (.dmg)" and "Intel (.dmg)" plus the brew box again.
+   - Windows: "Installer (.exe)" and "Portable (.zip)".
+   - `site.js` fetches `https://api.github.com/repos/akshatgg/clean-paste/releases/latest` and fills the hrefs from asset names ending `-arm64.dmg`, `-x64.dmg`, `Setup-*-x64.exe` and `-win-x64.zip`, and shows the version "v0.1.1". Until the fetch succeeds, or if it fails, every button links to https://github.com/akshatgg/clean-paste/releases/latest.
+   - Note: "Not notarized yet: on first open, use System Settings → Privacy & Security → Open Anyway. Homebrew handles this for you."
+8. **FAQ** (`<details>`):
+   - **Is it free?** Yes, MIT licensed.
+   - **Does it read or upload my clipboard?** It reads the clipboard only to format AI answers locally. There is no network access and no analytics.
+   - **Why does macOS ask for Accessibility?** Only the pick-a-part shortcut needs it, to press ⌘V for you. Normal ⌘V works without it.
+   - **Where is it on my Mac?** In the menu bar. On MacBooks with a notch the icon can be hidden; open the app again to see its status window.
+   - **Windows?** Yes: the system tray, with Ctrl+Alt+Shift+V for pick-a-part.
+9. **Footer:** "Made by Akshat Gupta" (link https://github.com/akshatgg) · GitHub · MIT.
+
+**`index.html` head:**
+- Title: "Clean Paste: paste AI answers with real formatting into Notion, Confluence and Medium". A meta description.
+- Canonical `https://paste.akshatgg.in/`.
+- Open Graph and Twitter card tags pointing to `https://paste.akshatgg.in/og.png` (1200×630, with alt text).
+- `theme-color #141416`, `color-scheme dark`.
+- Icons and manifest links.
+- JSON-LD `SoftwareApplication`: offers price 0, `operatingSystem` "macOS 13 or later, Windows 10 or later", `downloadUrl` `https://paste.akshatgg.in/#download`.
+
+**`og.html`:** a standalone 1200×630 page (`body` exactly that size, no scroll). It shows the wordmark "Clean Paste", the line "Copy from Claude Code. Paste real tables in Notion.", and a mini before→after: a small terminal box table, an arrow, a small clean table.
+
+**`vercel.json`:** `cleanUrls: true`, `trailingSlash: false`. Security headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, and a CSP allowing self, Google Fonts and `api.github.com` for `connect-src`. Image caching like Loupe's.
+
+**Quality bar:**
+- Valid HTML5 and semantic landmarks (`header`/`main`/`section`/`footer`).
+- One h1, in order, and alt text or `aria-label` on everything meaningful.
+- Visible focus rings.
+- Colour contrast AA.
+- No layout shift from fonts (`display=swap`).
+- Total page weight under 150 KB excluding fonts.
