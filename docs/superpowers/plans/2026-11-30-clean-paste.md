@@ -1439,3 +1439,153 @@ test('windows status', () => {
 - [ ] **Step 3:** Implement the window, page and `main.js` wiring.
 - [ ] **Step 4:** Run `npm test` and `npm run self-test`. Expected: all pass and `SELFTEST OK`.
 - [ ] **Step 5:** Commit if permitted; otherwise leave the work uncommitted and say so.
+
+---
+
+### Task 14: Auto-format on copy — plain Cmd+V / Ctrl+V just works (default ON)
+
+**User request:** "fix it in by default cmd+v". Instead of needing the special shortcut, Clean Paste watches the clipboard. When the user copies an AI answer, it **adds** a clean `text/html` flavour next to the user's **original, unchanged** plain text. Rich editors (Notion, Confluence, Google Docs, Medium) paste the HTML on a normal Cmd+V. Plain-text targets (terminals, code editors) still get the original text. No keystroke is sent, so no Accessibility permission is needed for this path. The `Ctrl+Cmd+V` picker stays for choosing one piece.
+
+**Files:**
+- Create: `src/core/auto.js`, `src/app/clipboard-watcher.js`, `test/auto.test.js`, `test/clipboard-watcher.test.js`
+- Modify: `src/app/settings.js` (+ its test expectation, see below), `src/app/main.js`, `src/app/status.js` (+ a new test), `README.md`
+
+**`src/core/auto.js`** exports `autoConvert({ text = '', html = '', medium = false })`, which returns `null` or `{ html, text }`:
+1. Return `null` when the text is longer than 200 000 characters or `detectSource` is `'ours'` or `'empty'`.
+2. `'terminal'`: `md = repairTerminal(text)`, then return `{ html: renderHtml(md, { tables: medium ? 'text' : 'html' }), text }`, with `text` being the **original** text.
+3. `'html'`: convert only when the HTML looks like an AI chat answer, i.e. it matches `/class="[^"]*\b(markdown|prose|standard-markdown|font-claude-message)\b/`. Then `md = htmlToMarkdown(html)` and return `{ html: renderHtml(md, {tables…}), text }`. Any other site's HTML gives `null`.
+4. `'markdown'`: convert only when `html` is empty (text-only copies; editors like VS Code always add HTML, so code copies are left alone) **and** the text has Markdown structure. Structure means it matches at least one of: `^#{1,6} ` (heading), `^\s*[-*+] ` or `^\s*\d+[.)] ` on **2+ lines** (list), `^\|.*\|\s*$` on 2+ lines (table), a ```` ``` ```` fence, `\*\*[^*\n]+\*\*`, or `\[[^\]\n]+\]\([^)\s]+\)`. Then return `{ html: renderHtml(text, {tables…}), text }`.
+5. Otherwise return `null`.
+
+Always use `renderHtml` (so the output carries `data-clean-paste="1"`, which makes the watcher skip its own writes).
+
+**`src/app/clipboard-watcher.js`** exports `createClipboardWatcher({ readText, readHTML, write, convert, isEnabled, intervalMs = 500, setIntervalImpl = setInterval, clearIntervalImpl = clearInterval })` and returns `{ start(), stop(), tick() }`, all async-safe. `tick()`:
+- If `!isEnabled()`, return `'disabled'`.
+- `text = await readText()`. If `text === lastText`, return `'same'`. Set `lastText = text`.
+- `html = await readHTML()`, then `out = convert({ text, html })`. When there is no result, return `'skipped'`.
+- Otherwise `await write({ html: '<meta charset="utf-8">' + out.html, text: out.text })` and return `'converted'`.
+- Errors are caught and return `'error'`. Never throw from the interval.
+- `start()` primes `lastText` with the **current** clipboard text first, so whatever was already on the clipboard at launch is not rewritten, then polls with `tick`.
+
+**Settings:** `defaultSettings(platform)` adds `autoFormat: true`. **Update the one expectation** in `test/settings.test.js` for `defaultSettings('darwin')` to `{ shortcut: 'Control+Command+V', medium: false, openAtLogin: false, autoFormat: true }`. This is the only existing test you may change.
+
+**`main.js`:**
+- Create the watcher with the clipboard adapter. `convert` is `(c) => autoConvert({ ...c, medium: currentSettings.medium })` and `isEnabled` is `() => currentSettings.autoFormat !== false`.
+- Start it when the app is ready (not in self-test). Stop it on quit.
+- Add a tray checkbox **`Format automatically on copy`** at the top of the menu, bound to `autoFormat`.
+
+**`status.js`:** `buildStatus` takes an optional `autoFormat` (default `false`, so the Task 13 tests stay valid). When `true`:
+- `steps[2]` is `` `Press ${pasteLabel} as usual — or ${shortcutLabel} to pick one part` ``, where `pasteLabel` is `⌘V` on darwin and `Ctrl+V` elsewhere.
+- On darwin, `permission.label` when not trusted becomes `'Optional: turn on Accessibility to use the pick-a-part shortcut'`.
+
+`status-window`/`main` pass `currentSettings.autoFormat`.
+
+**Tests — `test/auto.test.js` (verbatim):**
+```js
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { autoConvert } = require('../src/core/auto');
+
+const read = (f) => fs.readFileSync(path.join(__dirname, 'fixtures', f), 'utf8');
+
+test('terminal copy gets html, original text kept', () => {
+  const text = read('claude-code-terminal.txt');
+  const out = autoConvert({ text });
+  assert.match(out.html, /data-clean-paste="1"/);
+  assert.match(out.html, /<table>/);
+  assert.equal(out.text, text);
+});
+test('markdown text copy (/copy) gets html', () => {
+  const text = read('source.md');
+  const out = autoConvert({ text });
+  assert.match(out.html, /<h2>Pricing comparison<\/h2>/);
+  assert.equal(out.text, text);
+});
+test('chatgpt and claude web html is cleaned', () => {
+  assert.match(autoConvert({ text: 'x', html: read('chatgpt-selection.html') }).html, /<table>/);
+  assert.match(autoConvert({ text: 'x', html: read('claude-web-selection.html') }).html, /<table>/);
+});
+test('ordinary copies are left alone', () => {
+  assert.equal(autoConvert({ text: 'just a normal sentence.' }), null);
+  assert.equal(autoConvert({ text: 'const a = **b**;', html: '<div><span>const a = **b**;</span></div>' }), null);
+  assert.equal(autoConvert({ text: 'Hello', html: '<p class="article">Hello <b>there</b></p>' }), null);
+  assert.equal(autoConvert({ text: '- one item only' }), null);
+  assert.equal(autoConvert({ text: '', html: '' }), null);
+  assert.equal(autoConvert({ text: '**x**', html: '<div data-clean-paste="1"><strong>x</strong></div>' }), null);
+});
+test('medium mode renders tables as text', () => {
+  const out = autoConvert({ text: read('source.md'), medium: true });
+  assert.doesNotMatch(out.html, /<table/);
+});
+```
+
+**`test/clipboard-watcher.test.js` (verbatim):**
+```js
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createClipboardWatcher } = require('../src/app/clipboard-watcher');
+
+function setup({ text = 'a', html = '', convert = () => ({ html: '<div data-clean-paste="1">A</div>', text }), enabled = true } = {}) {
+  const state = { text, html, writes: [], enabled };
+  const w = createClipboardWatcher({
+    readText: async () => state.text,
+    readHTML: async () => state.html,
+    write: async (d) => { state.writes.push(d); },
+    convert,
+    isEnabled: () => state.enabled,
+    setIntervalImpl: () => 1,
+    clearIntervalImpl: () => {},
+  });
+  return { w, state };
+}
+
+test('start primes with the current clipboard and does not rewrite it', async () => {
+  const { w, state } = setup({ text: 'already there' });
+  await w.start();
+  assert.equal(await w.tick(), 'same');
+  assert.equal(state.writes.length, 0);
+});
+test('a new copy is converted once', async () => {
+  const { w, state } = setup({ text: 'old' });
+  await w.start();
+  state.text = '## new';
+  assert.equal(await w.tick(), 'converted');
+  assert.match(state.writes[0].html, /^<meta charset="utf-8"><div data-clean-paste="1">/);
+  assert.equal(state.writes[0].text, '## new');
+  assert.equal(await w.tick(), 'same');
+});
+test('skips when convert returns null and when disabled', async () => {
+  const { w, state } = setup({ text: 'old', convert: () => null });
+  await w.start();
+  state.text = 'plain';
+  assert.equal(await w.tick(), 'skipped');
+  state.enabled = false;
+  state.text = 'other';
+  assert.equal(await w.tick(), 'disabled');
+});
+test('errors never throw', async () => {
+  const { w, state } = setup({ text: 'old', convert: () => { throw new Error('boom'); } });
+  await w.start();
+  state.text = 'new';
+  assert.equal(await w.tick(), 'error');
+});
+```
+
+**Append to `test/status.test.js`:**
+```js
+test('auto-format status on mac', () => {
+  const s = buildStatus({ platform: 'darwin', shortcut: 'Control+Command+V', accessibilityTrusted: false, autoFormat: true });
+  assert.equal(s.steps[2], 'Press ⌘V as usual — or ⌃⌘V to pick one part');
+  assert.match(s.permission.label, /^Optional:/);
+});
+```
+
+- [ ] **Step 1:** Write and append the tests (and the one settings expectation change). Run `npm test`. Expected: the new tests FAIL.
+- [ ] **Step 2:** Implement everything above.
+- [ ] **Step 3:** Run `npm test` and `npm run self-test`. Expected: all pass and `SELFTEST OK`.
+- [ ] **Step 4:** Update `README.md` "How to use": copy as usual and press normal paste. Mention the tray toggle and the pick-a-part shortcut.
+- [ ] **Step 5:** Commit if permitted; otherwise leave the work uncommitted and say so.
