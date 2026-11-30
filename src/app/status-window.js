@@ -74,7 +74,7 @@ function createStatusWindow({ getShortcut, getAutoFormat } = {}) {
       height: STATUS_HEIGHT,
       resizable: false,
       center: true,
-      title: 'Clean Paste',
+      title: 'Pastewise',
       show: false,
       webPreferences: {
         contextIsolation: true,

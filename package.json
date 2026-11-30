@@ -1,6 +1,6 @@
 {
-  "name": "clean-paste",
-  "productName": "Clean Paste",
+  "name": "pastewise",
+  "productName": "Pastewise",
   "version": "0.1.4",
   "description": "Paste AI answers with real formatting into Notion, Confluence and Medium",
   "main": "src/app/main.js",
@@ -33,8 +33,8 @@
     "electron-builder": "26.18.0"
   },
   "build": {
-    "appId": "com.akshatgg.cleanpaste",
-    "productName": "Clean Paste",
+    "appId": "com.akshatgg.pastewise",
+    "productName": "Pastewise",
     "directories": {
       "output": "dist"
     },
@@ -46,7 +46,7 @@
     "mac": {
       "category": "public.app-category.productivity",
       "identity": "-",
-      "artifactName": "Clean-Paste-${version}-${arch}.${ext}",
+      "artifactName": "Pastewise-${version}-${arch}.${ext}",
       "target": [
         {
           "target": "dmg",
@@ -69,7 +69,7 @@
       }
     },
     "win": {
-      "artifactName": "Clean-Paste-${version}-win-${arch}.${ext}",
+      "artifactName": "Pastewise-${version}-win-${arch}.${ext}",
       "target": [
         {
           "target": "nsis",
@@ -88,7 +88,7 @@
       "signAndEditExecutable": false
     },
     "nsis": {
-      "artifactName": "Clean-Paste-Setup-${version}-x64.${ext}",
+      "artifactName": "Pastewise-Setup-${version}-x64.${ext}",
       "oneClick": true,
       "perMachine": false
     }

@@ -2,7 +2,7 @@
 
 const { contextBridge, ipcRenderer } = require('electron');
 
-contextBridge.exposeInMainWorld('cleanPasteStatus', {
+contextBridge.exposeInMainWorld('pastewiseStatus', {
   onData(cb) {
     ipcRenderer.removeAllListeners('status:data');
     ipcRenderer.on('status:data', (_event, data) => cb(data));

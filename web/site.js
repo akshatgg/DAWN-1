@@ -1,7 +1,7 @@
 'use strict';
 
 (function () {
-  var LATEST_API = 'https://api.github.com/repos/akshatgg/clean-paste/releases/latest';
+  var LATEST_API = 'https://api.github.com/repos/akshatgg/pastewise/releases/latest';
 
   function copyText(text) {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {

@@ -39,7 +39,7 @@
   }
 
   function render(data) {
-    titleEl.textContent = data?.title || 'Clean Paste is running';
+    titleEl.textContent = data?.title || 'Pastewise is running';
 
     stepsEl.textContent = '';
     const steps = Array.isArray(data?.steps) ? data.steps : [];
@@ -72,28 +72,28 @@
     }
 
     noteEl.textContent = data?.platform === 'darwin'
-      ? "Can't see the icon? The menu bar may hide it behind the notch — Clean Paste still works."
-      : 'Clean Paste lives in the system tray (click ^ near the clock).';
+      ? "Can't see the icon? The menu bar may hide it behind the notch — Pastewise still works."
+      : 'Pastewise lives in the system tray (click ^ near the clock).';
   }
 
-  window.cleanPasteStatus.onData(render);
+  window.pastewiseStatus.onData(render);
 
   openAccBtn.addEventListener('click', () => {
-    window.cleanPasteStatus.openAccessibility();
+    window.pastewiseStatus.openAccessibility();
   });
 
   gotItBtn.addEventListener('click', () => {
-    window.cleanPasteStatus.hide();
+    window.pastewiseStatus.hide();
   });
 
   quitBtn.addEventListener('click', () => {
-    window.cleanPasteStatus.quit();
+    window.pastewiseStatus.quit();
   });
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       event.preventDefault();
-      window.cleanPasteStatus.hide();
+      window.pastewiseStatus.hide();
     }
   });
 })();

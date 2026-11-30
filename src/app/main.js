@@ -25,7 +25,7 @@ const { renderTableImage } = require('./table-image');
 const { createPickerController } = require('./picker-window');
 const { createStatusWindow } = require('./status-window');
 
-const APP_ID = 'com.akshatgg.cleanpaste';
+const APP_ID = 'com.akshatgg.pastewise';
 
 let tray = null;
 let picker = null;
@@ -44,7 +44,7 @@ function sleep(ms) {
 
 function notify(body) {
   if (Notification.isSupported()) {
-    new Notification({ title: 'Clean Paste', body }).show();
+    new Notification({ title: 'Pastewise', body }).show();
   }
 }
 
@@ -255,7 +255,7 @@ async function runSelfTest(filePath) {
       const statusResult = await win.webContents.executeJavaScript(
         'document.getElementById("title").textContent + "|" + document.querySelectorAll("#steps li, #steps > *").length',
       );
-      if (statusResult !== 'Clean Paste is running|3') {
+      if (statusResult !== 'Pastewise is running|3') {
         throw new Error('status window empty');
       }
     } finally {
@@ -338,7 +338,7 @@ function initApp() {
     const iconName = process.platform === 'darwin' ? 'trayTemplate.png' : 'tray-win.png';
     const iconPath = path.join(__dirname, '..', '..', 'assets', iconName);
     tray = new Tray(iconPath);
-    tray.setToolTip('Clean Paste');
+    tray.setToolTip('Pastewise');
     if (process.platform === 'win32') {
       tray.on('click', () => tray.popUpContextMenu());
     }

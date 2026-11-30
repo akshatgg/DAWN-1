@@ -16,7 +16,7 @@ name: Release
 # Optional secrets:
 #   HOMEBREW_TAP_TOKEN   a token that can push to akshatgg/homebrew-tap; with
 #                        it the cask updates itself, without it the job
-#                        uploads clean-paste.rb as a workflow artifact.
+#                        uploads pastewise.rb as a workflow artifact.
 
 on:
   push:
@@ -112,12 +112,12 @@ jobs:
           set -euo pipefail
           v="${{ needs.prepare.outputs.version }}"
           for arch in arm64 x64; do
-            dmg="dist/Clean-Paste-${v}-${arch}.dmg"
+            dmg="dist/Pastewise-${v}-${arch}.dmg"
             test -f "$dmg" || { echo "::error::$dmg was not produced"; exit 1; }
             ls -lh "$dmg"
             mnt="$(mktemp -d)"
             hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg" >/dev/null
-            codesign --verify --strict --deep "$mnt/Clean Paste.app"
+            codesign --verify --strict --deep "$mnt/Pastewise.app"
             hdiutil detach "$mnt" >/dev/null
             rmdir "$mnt"
           done
@@ -151,11 +151,11 @@ jobs:
         shell: pwsh
         run: |
           $v = "${{ needs.prepare.outputs.version }}"
-          $exe = "dist/Clean-Paste-Setup-$v-x64.exe"
+          $exe = "dist/Pastewise-Setup-$v-x64.exe"
           if (-not (Test-Path $exe)) { Write-Error "$exe was not produced"; exit 1 }
           Get-Item $exe | Format-List Name, Length
 
-          $zip = "dist/Clean-Paste-$v-win-x64.zip"
+          $zip = "dist/Pastewise-$v-win-x64.zip"
           if (-not (Test-Path $zip)) {
             $fallback = Get-ChildItem "dist" -Filter "*.zip" | Select-Object -First 1
             if (-not $fallback) { Write-Error "Windows zip was not produced"; exit 1 }
@@ -166,15 +166,15 @@ jobs:
           $proc = Start-Process $exe -ArgumentList "/S" -Wait -PassThru
           if ($proc.ExitCode -ne 0) { Write-Error "installer exited $($proc.ExitCode)"; exit 1 }
           $programs = Join-Path $env:LOCALAPPDATA "Programs"
-          $installed = Get-ChildItem $programs -File -Recurse -Filter "Clean Paste.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $installed = Get-ChildItem $programs -File -Recurse -Filter "Pastewise.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $installed) {
             $contents = if (Test-Path $programs) { (Get-ChildItem $programs -Force | Select-Object -ExpandProperty Name) -join ", " } else { "<missing>" }
             if (-not $contents) { $contents = "<empty>" }
-            Write-Error "Clean Paste.exe not found under $programs (contents: $contents)"
+            Write-Error "Pastewise.exe not found under $programs (contents: $contents)"
             exit 1
           }
           Write-Host "Found: $($installed.FullName)"
-          $uninstaller = Join-Path $installed.DirectoryName "Uninstall Clean Paste.exe"
+          $uninstaller = Join-Path $installed.DirectoryName "Uninstall Pastewise.exe"
           if (Test-Path $uninstaller) { Start-Process $uninstaller -ArgumentList "/S" -Wait }
           Write-Host "installer verified"
 
@@ -182,8 +182,8 @@ jobs:
         with:
           name: windows
           path: |
-            dist/Clean-Paste-Setup-${{ needs.prepare.outputs.version }}-x64.exe
-            dist/Clean-Paste-${{ needs.prepare.outputs.version }}-win-x64.zip
+            dist/Pastewise-Setup-${{ needs.prepare.outputs.version }}-x64.exe
+            dist/Pastewise-${{ needs.prepare.outputs.version }}-win-x64.zip
           if-no-files-found: error
 
   release:
@@ -206,10 +206,10 @@ jobs:
           find artifacts -type f \( -name '*.dmg' -o -name '*.exe' -o -name '*.zip' \) -print
           dmg_count=$(find artifacts -type f -name '*.dmg' | wc -l)
           test "$dmg_count" -eq 2 || { echo "::error::expected 2 DMGs, found $dmg_count"; exit 1; }
-          test -f "artifacts/macos/Clean-Paste-${v}-arm64.dmg" || { echo "::error::arm64 DMG is missing"; exit 1; }
-          test -f "artifacts/macos/Clean-Paste-${v}-x64.dmg" || { echo "::error::x64 DMG is missing"; exit 1; }
-          test -f "artifacts/windows/Clean-Paste-Setup-${v}-x64.exe" || { echo "::error::Windows installer is missing"; exit 1; }
-          test -f "artifacts/windows/Clean-Paste-${v}-win-x64.zip" || { echo "::error::Windows zip is missing"; exit 1; }
+          test -f "artifacts/macos/Pastewise-${v}-arm64.dmg" || { echo "::error::arm64 DMG is missing"; exit 1; }
+          test -f "artifacts/macos/Pastewise-${v}-x64.dmg" || { echo "::error::x64 DMG is missing"; exit 1; }
+          test -f "artifacts/windows/Pastewise-Setup-${v}-x64.exe" || { echo "::error::Windows installer is missing"; exit 1; }
+          test -f "artifacts/windows/Pastewise-${v}-win-x64.zip" || { echo "::error::Windows zip is missing"; exit 1; }
 
       # A manual run chose the version, so write it back to the repository and
       # create the tag. Pushes made with GITHUB_TOKEN do not trigger workflows,
@@ -233,12 +233,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.prepare.outputs.version }}
-          name: Clean Paste ${{ needs.prepare.outputs.version }}
+          name: Pastewise ${{ needs.prepare.outputs.version }}
           files: |
-            artifacts/macos/Clean-Paste-${{ needs.prepare.outputs.version }}-arm64.dmg
-            artifacts/macos/Clean-Paste-${{ needs.prepare.outputs.version }}-x64.dmg
-            artifacts/windows/Clean-Paste-Setup-${{ needs.prepare.outputs.version }}-x64.exe
-            artifacts/windows/Clean-Paste-${{ needs.prepare.outputs.version }}-win-x64.zip
+            artifacts/macos/Pastewise-${{ needs.prepare.outputs.version }}-arm64.dmg
+            artifacts/macos/Pastewise-${{ needs.prepare.outputs.version }}-x64.dmg
+            artifacts/windows/Pastewise-Setup-${{ needs.prepare.outputs.version }}-x64.exe
+            artifacts/windows/Pastewise-${{ needs.prepare.outputs.version }}-win-x64.zip
           fail_on_unmatched_files: true
           generate_release_notes: true
           body: |
@@ -247,7 +247,7 @@ jobs:
             **macOS 13 Ventura or later** — with [Homebrew](https://brew.sh):
 
             ```
-            brew install --cask akshatgg/tap/clean-paste
+            brew install --cask akshatgg/tap/pastewise
             ```
 
             No Homebrew yet? Install it first:
@@ -257,19 +257,19 @@ jobs:
             ```
 
             Homebrew installs and opens it with nothing to click through. The
-            DMGs below work too — **Clean-Paste-${{ needs.prepare.outputs.version }}-arm64.dmg**
-            for Apple Silicon, **Clean-Paste-${{ needs.prepare.outputs.version }}-x64.dmg**
+            DMGs below work too — **Pastewise-${{ needs.prepare.outputs.version }}-arm64.dmg**
+            for Apple Silicon, **Pastewise-${{ needs.prepare.outputs.version }}-x64.dmg**
             for Intel — but the app is not notarized yet, so a downloaded copy
             is refused until you approve it once in System Settings → Privacy &
             Security → **Open Anyway**.
 
             On first use, grant **Accessibility** permission under **System
-            Settings → Privacy & Security → Accessibility** so Clean Paste can
+            Settings → Privacy & Security → Accessibility** so Pastewise can
             press `Cmd+V` for you.
 
             **Windows 10 or Windows 11, 64-bit** — run
-            **Clean-Paste-Setup-${{ needs.prepare.outputs.version }}-x64.exe**
-            (installer) or unzip **Clean-Paste-${{ needs.prepare.outputs.version }}-win-x64.zip**
+            **Pastewise-Setup-${{ needs.prepare.outputs.version }}-x64.exe**
+            (installer) or unzip **Pastewise-${{ needs.prepare.outputs.version }}-win-x64.zip**
             (portable). The binaries aren't code-signed yet, so SmartScreen may
             say "Windows protected your PC": click **More info**, then
             **Run anyway**.
@@ -293,12 +293,12 @@ jobs:
 
       # Hashed from the exact files just released, not re-downloaded.
       - name: Generate the cask
-        run: node scripts/update-cask.js --version "${{ needs.prepare.outputs.version }}" --dmg-dir artifacts --out dist/clean-paste.rb
+        run: node scripts/update-cask.js --version "${{ needs.prepare.outputs.version }}" --dmg-dir artifacts --out dist/pastewise.rb
 
       - uses: actions/upload-artifact@v4
         with:
           name: homebrew-cask
-          path: dist/clean-paste.rb
+          path: dist/pastewise.rb
 
       - name: Update akshatgg/homebrew-tap
         env:
@@ -306,19 +306,19 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$TAP_TOKEN" ]; then
-            echo "::warning::HOMEBREW_TAP_TOKEN is not set, so the tap was not updated. Copy the homebrew-cask artifact to Casks/clean-paste.rb in akshatgg/homebrew-tap, or run: npm run cask:update"
+            echo "::warning::HOMEBREW_TAP_TOKEN is not set, so the tap was not updated. Copy the homebrew-cask artifact to Casks/pastewise.rb in akshatgg/homebrew-tap, or run: npm run cask:update"
             exit 0
           fi
           git clone "https://x-access-token:${TAP_TOKEN}@github.com/akshatgg/homebrew-tap.git" tap
           mkdir -p tap/Casks
-          cp dist/clean-paste.rb tap/Casks/clean-paste.rb
+          cp dist/pastewise.rb tap/Casks/pastewise.rb
           cd tap
-          if git diff --quiet -- Casks/clean-paste.rb && ! git ls-files --others --exclude-standard | grep -q .; then
+          if git diff --quiet -- Casks/pastewise.rb && ! git ls-files --others --exclude-standard | grep -q .; then
             echo "cask already current"
             exit 0
           fi
           git config user.name  "akshatgg"
           git config user.email "akshatgg@users.noreply.github.com"
-          git add Casks/clean-paste.rb
-          git commit -m "clean-paste ${{ needs.prepare.outputs.version }}"
+          git add Casks/pastewise.rb
+          git commit -m "pastewise ${{ needs.prepare.outputs.version }}"
           git push origin HEAD

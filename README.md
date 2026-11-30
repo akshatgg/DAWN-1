@@ -1,123 +1,193 @@
-# Clean Paste
+<p align="center">
+  <img src="web/icon-192.png" width="96" height="96" alt="Pastewise icon">
+</p>
 
-Clean Paste is a lightweight macOS menu bar and Windows system tray app that turns AI answers on your clipboard—whether copied as Markdown, web selection HTML, or terminal box-drawn text—into clean, semantic rich text that pastes cleanly into Notion, Confluence, and Medium.
+<h1 align="center">Pastewise</h1>
 
-## Install on Mac
+<p align="center">
+  <strong>Copy from Claude Code or ChatGPT. Paste real tables in Notion.</strong><br>
+  A tiny menu-bar app for Mac and Windows that turns AI answers into clean, formatted text when you paste them into Notion, Confluence, Medium or Google Docs.
+</p>
 
-**With Homebrew (easiest):**
+<p align="center">
+  <a href="https://github.com/akshatgg/pastewise/releases/latest"><img src="https://img.shields.io/github/v/release/akshatgg/pastewise?label=release&color=4f46e5" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/platform-macOS%2013%2B%20%7C%20Windows%2010%2F11-555" alt="Platforms">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="https://pastewise.akshatgg.in">Website</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#how-to-use">How to use</a> ·
+  <a href="#faq">FAQ</a>
+</p>
+
+<p align="center">
+  <img src="docs/images/before-after.png" alt="A box-drawn table copied from a terminal, pasted into a document as a real table">
+</p>
+
+---
+
+## The problem
+
+AI answers rarely paste well:
+
+- **Claude Code, agy and other terminal agents** *draw* their replies. Copy a table and you get `┌─┬─┐ │` characters, lines cut at your window width, and `⏺` markers. Notion receives a picture made of symbols, not a table.
+- **The Copy button** in ChatGPT and Claude gives you Markdown. Most editors paste it literally, with `**`, `#` and `|---|` everywhere.
+- **Selecting text on a website** brings along the site's dark-mode colours, wrapper boxes, "Copy code" labels and duplicated maths.
+
+## What Pastewise does
+
+Pastewise runs quietly in your menu bar (or the Windows system tray). When you copy an AI answer, it adds a clean, formatted version to the clipboard right away. Then:
+
+- **Notion, Confluence, Google Docs and Medium** paste the formatted version: real tables, headings, lists, bold, links and code blocks.
+- **Terminals, code editors and plain-text apps** still get your **original text, unchanged**.
+
+You keep pressing **⌘V** (Ctrl+V on Windows) exactly as before.
+
+## Install
+
+### macOS 13 or later
+
+**Homebrew (recommended):**
 
 ```bash
-brew install --cask akshatgg/tap/clean-paste
+brew install --cask akshatgg/tap/pastewise
 ```
 
-Then allow Clean Paste under **System Settings → Privacy & Security → Accessibility**, so it can press `Cmd+V` for you.
+**Or download the DMG** from [Releases](https://github.com/akshatgg/pastewise/releases/latest): `-arm64` for Apple Silicon, `-x64` for Intel. Drag Pastewise to Applications.
 
-**By hand:** download the DMG from [Releases](https://github.com/akshatgg/clean-paste/releases).
+> Pastewise is not notarized by Apple yet. If you install from the DMG, open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**. Homebrew handles this for you.
 
-1. Open the `.dmg` (`Clean-Paste-0.1.0-arm64.dmg` for Apple Silicon or `Clean-Paste-0.1.0-x64.dmg` for Intel) and drag **Clean Paste** to **Applications**.
-2. The app is unsigned. Open it once from Applications, then open **System Settings → Privacy & Security** and click **Open Anyway** (right-click → Open no longer bypasses Gatekeeper on macOS 15+).
-3. Allow Clean Paste under **System Settings → Privacy & Security → Accessibility** so Clean Paste can press `Cmd+V` for you after formatting the clipboard.
-4. After installing a new build, you may need to re-grant **Accessibility** permission in System Settings.
+### Windows 10 / 11 (64-bit)
 
-## Install on Windows
+Download from [Releases](https://github.com/akshatgg/pastewise/releases/latest):
 
-- **Portable ZIP:** Download `Clean-Paste-0.1.0-win-x64.zip` from [Releases](https://github.com/akshatgg/clean-paste/releases), unzip it and run `Clean Paste.exe`.
-- **Installer:** Run `Clean-Paste-Setup-0.1.0-x64.exe` (must be built on Windows).
-- If Windows SmartScreen appears, click **More info** → **Run anyway**.
+- **`Pastewise-Setup-…-x64.exe`**: the installer, no admin needed.
+- **`Pastewise-…-win-x64.zip`**: the portable version; unzip and run `Pastewise.exe`.
+
+If SmartScreen says "Windows protected your PC", click **More info → Run anyway**. The app isn't code-signed yet.
 
 ## How to use
 
-1. **Copy an AI answer** using `/copy` in Claude Code or `agy`, the Copy button in ChatGPT or Claude on the web, or normal mouse selection from a terminal or browser.
-2. **Paste as usual** with `Cmd+V` on Mac or `Ctrl+V` on Windows. Clean Paste automatically formats AI answers on your clipboard in the background (toggle **Format automatically on copy** in the tray menu), while leaving ordinary copies and plain text intact for terminals and code editors.
-3. **Pick a part** (optional): press `Ctrl+Cmd+V` on Mac or `Ctrl+Alt+Shift+V` on Windows (or choose **Paste formatted** from the tray menu) to pick a single table, section, or code block. Use the arrow keys or `1`–`9` to select a piece, `Enter` for the highlighted row (defaulting to *Whole reply*), or `Esc` to cancel. Single-piece replies skip the picker and paste immediately.
-4. **Medium mode**: Medium does not support HTML tables. Toggle **Tables as images (Medium)** in the tray menu or press `M` inside the picker (your choice is remembered):
-   - Picking a single table with the pick-a-part shortcut pastes it as a **PNG image**, which Medium accepts.
-   - Automatic formatting on copy and any other piece convert tables into aligned monospace code blocks.
+| Step | What you do |
+|---|---|
+| 1 | **Copy** an AI answer as usual: `/copy` in Claude Code or agy, the Copy button in ChatGPT or Claude, or select any part with your mouse and press **⌘C**. |
+| 2 | **Click** where you want it in Notion, Confluence, Medium or Google Docs. |
+| 3 | **Paste with ⌘V.** It arrives formatted. |
 
-## Accuracy
+**Want just one table from a long answer?** Press **⌃⌘V** (Ctrl+Alt+Shift+V on Windows). A small list appears with the whole reply plus every table, section and code block. Pick one with ↑↓ and Enter, or press its number.
 
-Using `/copy` or web Copy buttons gives exact results, while mouse selection in a terminal is best effort because links, bold styling, and heading levels are already lost on screen.
+**Pasting into Medium?** Medium has no tables. Turn on **Tables as images (Medium)** in the menu-bar menu, or press **M** in the pick list. A table you paste on its own becomes an image; tables inside a longer paste become neatly aligned text.
 
-| Clipboard content | Path | Accuracy |
+**Menu-bar options:** Format automatically on copy · Tables as images (Medium) · Open at login · Status & help · Quit.
+
+> **Tip:** in Claude Code and agy terminals, copy with **⌘C**, not Ctrl+C. Ctrl+C stops the agent.
+
+## What it understands
+
+| You copy | Pastewise gives you | Accuracy |
 |---|---|---|
-| Markdown (`/copy`, Copy buttons) | used as-is | exact |
-| Web selection HTML | HTML → Markdown (Turndown) with site junk stripped | high |
-| Terminal drawing | heuristic repair → Markdown | best effort; links, bold and heading levels are already lost on screen |
-| Our own output (re-paste) | read the Markdown text flavour | exact |
+| Markdown from `/copy` or a Copy button | Formatted text, exactly as written | Exact |
+| A mouse selection on ChatGPT or Claude web | The same content without the website's colours, boxes and button labels | High |
+| A mouse selection in a terminal (Claude Code, agy) | Repaired tables, re-joined lines and lists, `⏺`/`●` markers removed, even for a few rows of a table | Best effort: links, bold and heading levels never appear in a terminal, so they can't be recovered |
+| Anything else (normal text, code from an editor, other websites) | Left exactly as it was | — |
 
-## Changing the shortcut
+## Privacy
 
-Clean Paste stores its settings in `settings.json` inside the app data folder:
+Everything happens on your computer. Pastewise has **no network access, no account and no analytics**. It reads the clipboard only to format AI answers and never stores or sends what you copy.
 
-- **macOS:** `~/Library/Application Support/Clean Paste/settings.json`
-- **Windows:** `%APPDATA%\Clean Paste\settings.json`
+## Permissions
 
-Edit the `"shortcut"` value using an Electron accelerator string (default is `"Control+Command+V"` on macOS and `"Control+Alt+Shift+V"` on Windows) and restart Clean Paste.
+- **macOS Accessibility** (optional) is only needed for the pick-a-part shortcut (⌃⌘V), so Pastewise can press ⌘V for you after you choose. Normal ⌘V works without it.
+- **Windows** asks for nothing.
 
-## Developing
+## FAQ
 
-```sh
-# Install dependencies
+<details>
+<summary><strong>I opened Pastewise and nothing happened.</strong></summary>
+
+It lives in the menu bar, not the Dock. On MacBooks with a notch the icon can be hidden behind the notch when the menu bar is full, but Pastewise still works. Open the app again to see its status window, which shows whether it's running and whether permissions are set.
+</details>
+
+<details>
+<summary><strong>My paste still came out plain.</strong></summary>
+
+Check that **Format automatically on copy** is ticked in the menu-bar menu. Pastewise only formats things that look like AI answers (Markdown structure, terminal drawings, or ChatGPT/Claude web HTML), so ordinary sentences are deliberately left alone. If a specific app still pastes plain, please [open an issue](https://github.com/akshatgg/pastewise/issues) naming the app you copied from and the one you pasted into.
+</details>
+
+<details>
+<summary><strong>Does it change what I paste into my terminal or code editor?</strong></summary>
+
+No. Plain-text apps read the original text, which Pastewise never changes. It only *adds* a formatted version for apps that understand rich text.
+</details>
+
+<details>
+<summary><strong>How do I change the pick-a-part shortcut?</strong></summary>
+
+Quit Pastewise, edit `settings.json`, then start it again:
+
+- macOS: `~/Library/Application Support/Pastewise/settings.json`
+- Windows: `%APPDATA%\Pastewise\settings.json`
+
+Set `"shortcut"` to any [Electron accelerator](https://www.electronjs.org/docs/latest/api/accelerator), for example `"Control+Alt+V"`.
+</details>
+
+<details>
+<summary><strong>How do I uninstall it?</strong></summary>
+
+`brew uninstall --cask pastewise` (add `--zap` to remove its settings too), or drag Pastewise out of Applications. On Windows, use **Settings → Apps**.
+</details>
+
+## How it works
+
+Every input is normalised to Markdown, then rendered as clean, style-free HTML:
+
+```
+clipboard ─┬─ Markdown ─────────────────────────────┐
+           ├─ ChatGPT / Claude web HTML ─ Turndown ─┤
+           └─ terminal drawing ─ repair ────────────┴─▶ Markdown ─▶ clean HTML + original text ─▶ clipboard
+```
+
+- `src/core/` is the pure conversion engine: detection, terminal repair, HTML → Markdown, splitting into pieces, rendering. It's covered by unit tests built on real terminal captures.
+- `src/app/` is the Electron shell: the clipboard watcher, tray menu, pick-a-part window, status window and paste keystroke.
+- `web/` is the website at [pastewise.akshatgg.in](https://pastewise.akshatgg.in).
+
+## Development
+
+Requires Node.js 20+.
+
+```bash
 npm install
-
-# Run unit tests
-npm test
-
-# Start the tray app locally
-npm start
-
-# Run the headless Electron clipboard & table-image self-test
-npm run self-test
-
-# Build macOS DMG and ZIP packages (arm64 + x64)
-npm run dist:mac
-
-# Build Windows portable ZIP (x64)
-npm run dist:win
-
-# Build Windows NSIS installer (x64, must be run on Windows)
-npm run dist:win-installer
+npm test            # unit tests
+npm start           # run the app from source
+npm run self-test   # headless check of the real clipboard path, table images and status window
 ```
 
-### Building for Windows
+Try the converter without the app:
 
-`npm run dist:win` builds the portable Windows ZIP (`dist/Clean-Paste-0.1.0-win-x64.zip`), which can be built on macOS as well as Windows—unzip it and run `Clean Paste.exe`.
-
-Building the Windows NSIS installer (`Clean-Paste-Setup-0.1.0-x64.exe`) on Apple Silicon fails because `electron-builder`'s bundled `makensis` binary cannot run on this host (`spawn Unknown system error -86`). The NSIS installer must be built on a Windows machine with:
-
-```sh
-npm run dist:win-installer
-```
-
-### CLI converter (`bin/convert.js`)
-
-You can inspect and test conversions directly from the terminal without running Electron:
-
-```sh
-# Show all CLI flags
-node bin/convert.js --help
-
-# Convert a Markdown or terminal-captured file to clean HTML
-node bin/convert.js --text test/fixtures/source.md
-
-# Repair a terminal capture and print normalized Markdown
+```bash
 node bin/convert.js --text test/fixtures/claude-code-terminal.txt --out markdown
-
-# List pickable pieces as JSON
 node bin/convert.js --text test/fixtures/source.md --out pieces
+node bin/convert.js --html test/fixtures/chatgpt-selection.html --piece table-1
+```
 
-# Render a specific piece in Medium mode (tables as aligned code blocks)
-node bin/convert.js --text test/fixtures/source.md --piece section-1 --medium
+Build installers locally:
 
-# Convert an HTML selection file
-node bin/convert.js --html test/fixtures/chatgpt-selection.html --out markdown
+```bash
+npm run dist:mac            # DMGs for Apple Silicon and Intel
+npm run dist:win            # portable Windows zip (works on macOS too)
+npm run dist:win-installer  # Windows installer (run on Windows)
 ```
 
 ## Releasing
 
-Cut a release either from your machine or from GitHub Actions:
+```bash
+npm run release:patch   # or release:minor / release:major
+```
 
-- **From your machine:** run `npm run release:patch` (or `npm run release:minor` / `npm run release:major`). This bumps `package.json` and `package-lock.json`, creates a `v<version>` tag, and pushes to trigger the Release workflow.
-- **From GitHub:** open **Actions → Release → Run workflow**, enter a version such as `0.2.0` to build, tag, and publish a GitHub Release, or leave the version blank to build the installers without publishing.
+This bumps the version, tags it and pushes. GitHub Actions then builds and checks the Mac DMGs and the Windows installer (including a silent install test on Windows), publishes the release and generates the Homebrew cask. With a `HOMEBREW_TAP_TOKEN` secret set, the cask in [akshatgg/homebrew-tap](https://github.com/akshatgg/homebrew-tap) updates itself.
 
-The optional `HOMEBREW_TAP_TOKEN` repository secret (a token with push access to `akshatgg/homebrew-tap`) lets the workflow update `Casks/clean-paste.rb` automatically after a release. Without it, the workflow still uploads `clean-paste.rb` as the `homebrew-cask` artifact so you can copy it to the tap by hand (or generate it locally from DMGs in `dist/` with `npm run cask:update`).
+## License
+
+[MIT](LICENSE) © Akshat Gupta

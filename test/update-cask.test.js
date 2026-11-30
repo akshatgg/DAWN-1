@@ -13,13 +13,13 @@ const B = 'b'.repeat(64);
 
 test('renders the cask with version and hashes', () => {
   const rb = renderCask({ version: '1.2.3', armSha: A, intelSha: B });
-  assert.match(rb, /^cask "clean-paste" do$/m);
+  assert.match(rb, /^cask "pastewise" do$/m);
   assert.match(rb, /^  version "1\.2\.3"$/m);
-  assert.match(rb, new RegExp(`sha256 "${A}"[\\s\\S]*Clean-Paste-#\\{version\\}-arm64\\.dmg`));
-  assert.match(rb, new RegExp(`sha256 "${B}"[\\s\\S]*Clean-Paste-#\\{version\\}-x64\\.dmg`));
-  assert.match(rb, /app "Clean Paste\.app"/);
-  assert.match(rb, /"\{\{appdir\}\}\/Clean Paste\.app"/);
-  assert.match(rb, /uninstall quit: "com\.akshatgg\.cleanpaste"/);
+  assert.match(rb, new RegExp(`sha256 "${A}"[\\s\\S]*Pastewise-#\\{version\\}-arm64\\.dmg`));
+  assert.match(rb, new RegExp(`sha256 "${B}"[\\s\\S]*Pastewise-#\\{version\\}-x64\\.dmg`));
+  assert.match(rb, /app "Pastewise\.app"/);
+  assert.match(rb, /"\{\{appdir\}\}\/Pastewise\.app"/);
+  assert.match(rb, /uninstall quit: "com\.akshatgg\.pastewise"/);
   assert.ok(rb.endsWith('end\n'));
 });
 
@@ -31,9 +31,9 @@ test('rejects bad input', () => {
 test('cli hashes local dmgs found recursively', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cask-'));
   fs.mkdirSync(path.join(dir, 'macos'));
-  fs.writeFileSync(path.join(dir, 'macos', 'Clean-Paste-0.2.0-arm64.dmg'), 'arm');
-  fs.writeFileSync(path.join(dir, 'macos', 'Clean-Paste-0.2.0-x64.dmg'), 'intel');
-  const out = path.join(dir, 'clean-paste.rb');
+  fs.writeFileSync(path.join(dir, 'macos', 'Pastewise-0.2.0-arm64.dmg'), 'arm');
+  fs.writeFileSync(path.join(dir, 'macos', 'Pastewise-0.2.0-x64.dmg'), 'intel');
+  const out = path.join(dir, 'pastewise.rb');
   execFileSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'update-cask.js'), '--version', '0.2.0', '--dmg-dir', dir, '--out', out]);
   const rb = fs.readFileSync(out, 'utf8');
   const h = (s) => crypto.createHash('sha256').update(s).digest('hex');
@@ -45,5 +45,5 @@ test('cli fails clearly when a dmg is missing', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cask-'));
   const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'update-cask.js'), '--version', '0.2.0', '--dmg-dir', dir, '--out', path.join(dir, 'x.rb')], { encoding: 'utf8' });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /Clean-Paste-0\.2\.0-arm64\.dmg/);
+  assert.match(r.stderr, /Pastewise-0\.2\.0-arm64\.dmg/);
 });

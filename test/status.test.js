@@ -5,7 +5,7 @@ const { buildStatus } = require('../src/app/status');
 
 test('mac status with permission', () => {
   const s = buildStatus({ platform: 'darwin', shortcut: 'Control+Command+V', accessibilityTrusted: true });
-  assert.equal(s.title, 'Clean Paste is running');
+  assert.equal(s.title, 'Pastewise is running');
   assert.equal(s.shortcutLabel, '⌃⌘V');
   assert.deepEqual(s.permission, { needed: true, ok: true, label: 'Accessibility permission is on' });
   assert.equal(s.steps.length, 3);

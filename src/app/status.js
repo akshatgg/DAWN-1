@@ -66,7 +66,7 @@ function buildStatus({ platform, shortcut, accessibilityTrusted, autoFormat = fa
     } else if (autoFormat) {
       permLabel = 'Optional: turn on Accessibility to use the pick-a-part shortcut';
     } else {
-      permLabel = 'Turn on Accessibility for Clean Paste so it can paste for you';
+      permLabel = 'Turn on Accessibility for Pastewise so it can paste for you';
     }
   }
 
@@ -87,7 +87,7 @@ function buildStatus({ platform, shortcut, accessibilityTrusted, autoFormat = fa
     : `Press ${shortcutLabel} instead of normal paste`;
 
   return {
-    title: 'Clean Paste is running',
+    title: 'Pastewise is running',
     shortcutLabel,
     steps: [
       'Copy an AI answer (or select part of it) as usual',

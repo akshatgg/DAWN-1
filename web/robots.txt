@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://paste.akshatgg.in/sitemap.xml
+Sitemap: https://pastewise.akshatgg.in/sitemap.xml

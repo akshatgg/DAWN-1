@@ -110,7 +110,7 @@ const mdHtmlTables = new Marked({ gfm: true, renderer: createRenderer('html') })
 const mdTextTables = new Marked({ gfm: true, renderer: createRenderer('text') });
 
 /**
- * Render Markdown to clean semantic HTML wrapped in the clean-paste marker div.
+ * Render Markdown to clean semantic HTML wrapped in the Pastewise marker div.
  * @param {string} markdown
  * @param {{ tables?: 'html' | 'text' }} [opts]
  * @returns {string}

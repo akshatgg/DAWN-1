@@ -1,6 +1,6 @@
 {
-  "name": "Clean Paste",
-  "short_name": "Clean Paste",
+  "name": "Pastewise",
+  "short_name": "Pastewise",
   "description": "Paste AI answers with real formatting into Notion, Confluence and Medium",
   "start_url": "/",
   "display": "standalone",
