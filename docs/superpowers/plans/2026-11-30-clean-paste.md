@@ -1745,3 +1745,37 @@ test('no re-add while our html is still there', async () => {
 - [ ] **Step 1:** Update the harness line and append the tests.
 - [ ] **Step 2:** Implement the watcher and `main.js` changes.
 - [ ] **Step 3:** The reviewer runs `npm test` and `npm run self-test`. Shell commands are disabled for the implementer.
+
+---
+
+### Task 17: Rename the product to **Pastewise**
+
+The user chose the new name "Pastewise", because "CleanPaste" already exists on Product Hunt. Rename everything user-facing and in packaging. Shell commands are disabled for the implementer, so only edit files. **Do not edit `docs/superpowers/**`** (historical) and **do not edit `README.md`** (the reviewer rewrites it).
+
+**Mapping (apply exactly):**
+
+| Old | New |
+|---|---|
+| `Clean Paste` (display name everywhere: tray tooltip, notifications, dialogs, window titles, status title "Clean Paste is running", picker, web pages, og card, manifest, JSON-LD) | `Pastewise` |
+| package.json `name` "clean-paste" | `pastewise` |
+| package.json `productName` "Clean Paste" | `Pastewise` |
+| `build.appId` / `APP_ID` `com.akshatgg.cleanpaste` | `com.akshatgg.pastewise` |
+| artifact names `Clean-Paste-${version}-${arch}.${ext}`, `Clean-Paste-${version}-win-${arch}.${ext}`, `Clean-Paste-Setup-${version}-x64.${ext}` | `Pastewise-${version}-${arch}.${ext}`, `Pastewise-${version}-win-${arch}.${ext}`, `Pastewise-Setup-${version}-x64.${ext}` |
+| Homebrew cask token `clean-paste`, file `clean-paste.rb`, `akshatgg/tap/clean-paste` | `pastewise`, `pastewise.rb`, `akshatgg/tap/pastewise` |
+| `Clean Paste.app`, `Clean Paste.exe`, `Uninstall Clean Paste.exe` | `Pastewise.app`, `Pastewise.exe`, `Uninstall Pastewise.exe` |
+| GitHub `akshatgg/clean-paste` (all URLs: repo, releases, API `repos/akshatgg/clean-paste/releases/latest`) | `akshatgg/pastewise` |
+| cask zap paths `~/Library/Application Support/Clean Paste`, `com.akshatgg.cleanpaste.plist`, `com.akshatgg.cleanpaste.savedState` | `~/Library/Application Support/Pastewise`, `com.akshatgg.pastewise.plist`, `com.akshatgg.pastewise.savedState` |
+| cask `desc` | keep the same text |
+| bridge names `cleanPasteStatus`, `cleanPastePicker` (if present) | `pastewiseStatus`, `pastewisePicker` |
+| website canonical `https://paste.akshatgg.in/` | **unchanged** (the domain stays) |
+
+**Keep unchanged:** the internal clipboard marker attribute `data-clean-paste="1"` (tests and the watcher rely on it), and the test fixtures.
+
+**Files:** every file listed by `git grep -i "clean paste\|clean-paste\|cleanpaste"` outside `docs/superpowers` and `README.md`, i.e. `.github/workflows/release.yml`, `web/index.html`, `web/og.html`, `web/site.webmanifest`, `web/site.js`, `scripts/update-cask.js`, `package.json`, `src/app/main.js`, `src/app/status.js`, `src/app/status-window.js`, `src/app/status/status.js`, `src/app/status/status.html`, `src/app/status/preload.js`, `src/app/picker/picker.html`, `src/app/clipboard-watcher.js` and `src/core/render.js` (comments only; the marker attribute stays). Also update `package-lock.json`'s top-level `"name"` fields (the first two occurrences) to `pastewise`.
+
+**Tests that must change (this is the only allowed test editing):**
+- `test/status.test.js`: the expected title becomes `'Pastewise is running'`.
+- `test/update-cask.test.js`: the expected strings follow the mapping (`cask "pastewise"`, `Pastewise-#{version}-arm64.dmg`, `Pastewise-#{version}-x64.dmg`, `app "Pastewise.app"`, `"{{appdir}}/Pastewise.app"`, `uninstall quit: "com.akshatgg.pastewise"`, DMG file names `Pastewise-0.2.0-arm64.dmg` / `Pastewise-0.2.0-x64.dmg`, and the missing-DMG message regex `/Pastewise-0\.2\.0-arm64\.dmg/`).
+- `src/app/main.js` self-test: the expected status title `Pastewise is running`.
+
+When done, `git grep -i "clean paste\|clean-paste\|cleanpaste"` outside `docs/superpowers`, `README.md` and `test/fixtures` must only find `data-clean-paste` marker uses.
