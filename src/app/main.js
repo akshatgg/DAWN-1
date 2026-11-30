@@ -6,7 +6,6 @@ const {
   app,
   clipboard,
   ClipboardItem,
-  dialog,
   globalShortcut,
   Menu,
   Notification,
@@ -21,11 +20,13 @@ const { createClipboardAdapter } = require('./clipboard-adapter');
 const { runPasteFlow } = require('./paste-flow');
 const { renderTableImage } = require('./table-image');
 const { createPickerController } = require('./picker-window');
+const { createStatusWindow } = require('./status-window');
 
 const APP_ID = 'com.akshatgg.cleanpaste';
 
 let tray = null;
 let picker = null;
+let statusWindow = null;
 let currentSettings = null;
 let userDataDir = null;
 let flowRunning = false;
@@ -42,18 +43,14 @@ function notify(body) {
   }
 }
 
-function showHowToUseDialog() {
-  const shortcutHint = process.platform === 'darwin' ? 'Ctrl+Cmd+V' : 'Ctrl+Alt+Shift+V';
-  dialog.showMessageBox({
-    type: 'info',
-    title: 'Clean Paste',
-    message: 'How to use Clean Paste',
-    detail: [
-      '1. Copy an answer using /copy in Claude Code or agy, the Copy button on ChatGPT or Claude, or normal mouse selection.',
-      `2. In Notion, Confluence, or Medium, press ${shortcutHint} (or ${currentSettings.shortcut}) instead of normal paste.`,
-      '3. Pick a piece in the popup, or press Enter for the whole reply (single pieces paste right away).',
-      '4. Enable Medium mode (press M in the picker or use the tray menu) when pasting into Medium to convert lone tables to PNG images and inline tables to aligned text.',
-    ].join('\n\n'),
+function showStatusWindow() {
+  app.whenReady().then(() => {
+    if (!statusWindow) {
+      statusWindow = createStatusWindow({
+        getShortcut: () => currentSettings?.shortcut,
+      });
+    }
+    statusWindow.show();
   });
 }
 
@@ -61,6 +58,10 @@ function rebuildTrayMenu() {
   if (!tray || !currentSettings) return;
 
   const menu = Menu.buildFromTemplate([
+    {
+      label: 'Status & help…',
+      click: () => showStatusWindow(),
+    },
     {
       label: `Paste formatted (${currentSettings.shortcut})`,
       click: () => triggerPaste({ fromTray: true }),
@@ -85,10 +86,6 @@ function rebuildTrayMenu() {
       },
     },
     { type: 'separator' },
-    {
-      label: 'How to use…',
-      click: showHowToUseDialog,
-    },
     {
       label: 'Quit',
       click: () => app.quit(),
@@ -226,6 +223,7 @@ function handleQuitting() {
   isQuitting = true;
   clearTimeout(shortcutTimer);
   picker?.markQuitting();
+  statusWindow?.markQuitting();
 }
 
 function initApp() {
@@ -235,7 +233,7 @@ function initApp() {
   }
 
   app.on('second-instance', () => {
-    notify('Clean Paste is already running — use the menu bar / tray icon.');
+    showStatusWindow();
   });
 
   if (process.platform === 'darwin') {
@@ -264,6 +262,9 @@ function initApp() {
     }
 
     picker = createPickerController();
+    statusWindow = createStatusWindow({
+      getShortcut: () => currentSettings?.shortcut,
+    });
 
     const iconName = process.platform === 'darwin' ? 'trayTemplate.png' : 'tray-win.png';
     const iconPath = path.join(__dirname, '..', '..', 'assets', iconName);
@@ -276,6 +277,17 @@ function initApp() {
 
     if (!registerConfiguredShortcut()) {
       notify(`Shortcut ${currentSettings.shortcut} is taken by another app. Use the tray menu instead.`);
+    }
+
+    if (!currentSettings.welcomed) {
+      saveAndSyncSettings({ ...currentSettings, welcomed: true });
+      statusWindow.show();
+    }
+
+    if (process.platform === 'darwin') {
+      app.on('activate', () => {
+        statusWindow.show();
+      });
     }
   });
 }

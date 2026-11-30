@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>Clean Paste</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #ffffff;
+      --fg: #111827;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --surface: #f9fafb;
+      --kbd-bg: #f3f4f6;
+      --kbd-fg: #1f2937;
+      --kbd-border: #d1d5db;
+      --ok-bg: #ecfdf5;
+      --ok-fg: #065f46;
+      --ok-border: #a7f3d0;
+      --ok-badge: #10b981;
+      --warn-bg: #fffbeb;
+      --warn-fg: #92400e;
+      --warn-border: #fde68a;
+      --warn-badge: #f59e0b;
+      --primary-bg: #4f46e5;
+      --primary-hover: #4338ca;
+      --primary-fg: #ffffff;
+      --btn-bg: #f3f4f6;
+      --btn-hover: #e5e7eb;
+      --btn-fg: #374151;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #18181b;
+        --fg: #f4f4f5;
+        --muted: #a1a1aa;
+        --border: #27272a;
+        --surface: #202024;
+        --kbd-bg: #27272a;
+        --kbd-fg: #f4f4f5;
+        --kbd-border: #3f3f46;
+        --ok-bg: #052e16;
+        --ok-fg: #a7f3d0;
+        --ok-border: #14532d;
+        --ok-badge: #10b981;
+        --warn-bg: #451a03;
+        --warn-fg: #fde68a;
+        --warn-border: #78350f;
+        --warn-badge: #f59e0b;
+        --primary-bg: #4f46e5;
+        --primary-hover: #6366f1;
+        --primary-fg: #ffffff;
+        --btn-bg: #27272a;
+        --btn-hover: #3f3f46;
+        --btn-fg: #e4e4e7;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 13px;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      padding: 14px 18px;
+      gap: 10px;
+    }
+
+    .title-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .status-badge {
+      flex: 0 0 22px;
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: #ffffff;
+      background: var(--ok-badge);
+    }
+
+    .title-text {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .steps {
+      margin: 0;
+      padding: 10px 12px;
+      list-style: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .step-item {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      font-size: 12.5px;
+    }
+
+    .step-num {
+      flex: 0 0 18px;
+      height: 18px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--kbd-bg);
+      border: 1px solid var(--kbd-border);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .step-text {
+      flex: 1 1 auto;
+    }
+
+    .shortcut-kbd {
+      display: inline-block;
+      padding: 1px 6px;
+      margin: 0 1px;
+      border-radius: 4px;
+      background: var(--kbd-bg);
+      color: var(--kbd-fg);
+      border: 1px solid var(--kbd-border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+
+    .permission {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--ok-border);
+      background: var(--ok-bg);
+      color: var(--ok-fg);
+      font-size: 12px;
+    }
+
+    .permission.warn {
+      border-color: var(--warn-border);
+      background: var(--warn-bg);
+      color: var(--warn-fg);
+    }
+
+    .permission[hidden] {
+      display: none;
+    }
+
+    .permission-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .perm-icon {
+      flex: 0 0 16px;
+      width: 16px;
+      height: 16px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 700;
+      color: #ffffff;
+      background: var(--ok-badge);
+    }
+
+    .permission.warn .perm-icon {
+      background: var(--warn-badge);
+    }
+
+    .perm-actions {
+      display: flex;
+      justify-content: flex-start;
+      padding-left: 24px;
+    }
+
+    .perm-actions[hidden] {
+      display: none;
+    }
+
+    .note {
+      margin: 0;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .actions {
+      margin-top: auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 4px;
+    }
+
+    button {
+      font: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--kbd-border);
+      background: var(--btn-bg);
+      color: var(--btn-fg);
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: var(--btn-hover);
+    }
+
+    button.primary {
+      background: var(--primary-bg);
+      color: var(--primary-fg);
+      border-color: transparent;
+    }
+
+    button.primary:hover {
+      background: var(--primary-hover);
+    }
+
+    button.small {
+      padding: 4px 10px;
+      font-size: 11.5px;
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div class="title-row">
+      <span class="status-badge" id="title-badge" aria-hidden="true">✓</span>
+      <h1 class="title-text" id="title"></h1>
+    </div>
+
+    <ol class="steps" id="steps"></ol>
+
+    <div class="permission" id="permission" hidden>
+      <div class="permission-row">
+        <span class="perm-icon" id="perm-icon" aria-hidden="true"></span>
+        <span id="perm-label"></span>
+      </div>
+      <div class="perm-actions" id="perm-actions" hidden>
+        <button type="button" class="small" id="open-accessibility">Open Accessibility settings</button>
+      </div>
+    </div>
+
+    <p class="note" id="note"></p>
+
+    <div class="actions">
+      <button type="button" id="quit-btn">Quit Clean Paste</button>
+      <button type="button" class="primary" id="got-it-btn">Got it</button>
+    </div>
+  </div>
+  <script src="status.js"></script>
+</body>
+</html>
