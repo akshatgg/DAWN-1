@@ -8,7 +8,7 @@ function setup({ text = 'a', html = '', convert = () => ({ html: '<div data-clea
   const w = createClipboardWatcher({
     readText: async () => state.text,
     readHTML: async () => state.html,
-    write: async (d) => { state.writes.push(d); },
+    write: async (d) => { state.writes.push(d); state.html = d.html; },
     convert,
     isEnabled: () => state.enabled,
     setIntervalImpl: () => 1,
@@ -46,4 +46,45 @@ test('errors never throw', async () => {
   await w.start();
   state.text = 'new';
   assert.equal(await w.tick(), 'error');
+});
+test('default poll interval is 150ms', async () => {
+  let ms = null;
+  const w = createClipboardWatcher({
+    readText: async () => 'x', readHTML: async () => '', write: async () => {},
+    convert: () => null, isEnabled: () => true,
+    setIntervalImpl: (fn, t) => { ms = t; return 1; }, clearIntervalImpl: () => {},
+  });
+  await w.start();
+  assert.equal(ms, 150);
+});
+test('re-adds formatting when another app rewrites the same text', async () => {
+  const { w, state } = setup({ text: 'old' });
+  await w.start();
+  state.text = '## new';
+  assert.equal(await w.tick(), 'converted');
+  state.html = '';
+  const results = [];
+  for (let i = 0; i < 4; i++) results.push(await w.tick());
+  assert.ok(results.includes('reconverted'), results.join(','));
+  assert.equal(state.writes.length, 2);
+});
+test('gives up after 3 re-adds of the same text', async () => {
+  const { w, state } = setup({ text: 'old' });
+  await w.start();
+  state.text = '## new';
+  await w.tick();
+  let re = 0;
+  for (let i = 0; i < 40; i++) {
+    state.html = '';
+    if ((await w.tick()) === 'reconverted') re++;
+  }
+  assert.equal(re, 3);
+});
+test('no re-add while our html is still there', async () => {
+  const { w, state } = setup({ text: 'old' });
+  await w.start();
+  state.text = '## new';
+  await w.tick();
+  for (let i = 0; i < 12; i++) assert.equal(await w.tick(), 'same');
+  assert.equal(state.writes.length, 1);
 });

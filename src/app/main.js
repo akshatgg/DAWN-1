@@ -9,6 +9,7 @@ const {
   globalShortcut,
   Menu,
   Notification,
+  powerSaveBlocker,
   systemPreferences,
   Tray,
 } = require('electron');
@@ -35,6 +36,7 @@ let userDataDir = null;
 let flowRunning = false;
 let isQuitting = false;
 let shortcutTimer = null;
+let powerSaveBlockerId = null;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -108,9 +110,23 @@ function rebuildTrayMenu() {
   tray.setContextMenu(menu);
 }
 
+function syncPowerSaveBlocker() {
+  const shouldHold =
+    process.platform === 'darwin' &&
+    !isQuitting &&
+    currentSettings?.autoFormat !== false;
+  if (shouldHold && powerSaveBlockerId === null) {
+    powerSaveBlockerId = powerSaveBlocker.start('prevent-app-suspension');
+  } else if (!shouldHold && powerSaveBlockerId !== null) {
+    powerSaveBlocker.stop(powerSaveBlockerId);
+    powerSaveBlockerId = null;
+  }
+}
+
 function saveAndSyncSettings(nextSettings) {
   currentSettings = nextSettings;
   rebuildTrayMenu();
+  syncPowerSaveBlocker();
   statusWindow?.refresh?.();
   settingsStore.saveSettings(userDataDir, nextSettings);
 }
@@ -262,6 +278,7 @@ function handleQuitting() {
   isQuitting = true;
   clearTimeout(shortcutTimer);
   watcher?.stop();
+  syncPowerSaveBlocker();
   picker?.markQuitting();
   statusWindow?.markQuitting();
 }
@@ -316,6 +333,7 @@ function initApp() {
       isEnabled: () => currentSettings?.autoFormat !== false && !flowRunning,
     });
     watcher.start();
+    syncPowerSaveBlocker();
 
     const iconName = process.platform === 'darwin' ? 'trayTemplate.png' : 'tray-win.png';
     const iconPath = path.join(__dirname, '..', '..', 'assets', iconName);
