@@ -1675,3 +1675,73 @@ A static site in `web/`, deployed on Vercel, with the same structure as `akshatg
 - Colour contrast AA.
 - No layout shift from fonts (`display=swap`).
 - Total page weight under 150 KB excluding fonts.
+
+---
+
+### Task 16: Faster, sturdier auto-format
+
+**User report:** "when I paste it's unstructured, but after 3–4 s it's structured." That couldn't be reproduced locally (0.2–0.5 s), so the fix covers the likely causes:
+1. Some terminals and apps **write the same text to the clipboard twice** (on selection, then again on ⌘C). The second write drops our HTML, and the watcher sees `text === lastText` and never re-adds it.
+2. **macOS App Nap** throttles timers of background menu-bar apps.
+3. The **500 ms poll** loses races with fast pastes.
+
+**Files:** `src/app/clipboard-watcher.js`, `test/clipboard-watcher.test.js`, `src/app/main.js`
+
+**Watcher changes:**
+- `intervalMs` default **150**.
+- New option `checkEvery = 4`. Track `convertedText` (the text we last converted) and `reconverts` (a count, reset whenever the text changes).
+- In `tick()`, when `text === lastText`:
+  - If `convertedText === text`, `reconverts < 3`, and this is every `checkEvery`-th "same" tick, read the HTML.
+  - If the HTML does **not** contain `data-clean-paste="1"`, run `convert` again. On success, write (same format as now), increment `reconverts`, and return `'reconverted'`.
+  - Otherwise return `'same'`.
+- When the text changes: reset `reconverts = 0`, run the conversion as now, and set `convertedText = text` on success, or `null` when skipped.
+
+**`main.js`:** on macOS, while auto-format is enabled, hold `powerSaveBlocker.start('prevent-app-suspension')` (this disables App Nap for the app). Release it with `powerSaveBlocker.stop(id)` when the tray toggle turns auto-format off, and start it again when the toggle is turned back on. Clean up on quit.
+
+**Tests.** In `test/clipboard-watcher.test.js`, change the `setup()` harness's `write` to also mirror the clipboard: `write: async (d) => { state.writes.push(d); state.html = d.html; },`. This is the only change allowed to existing test code. Then append verbatim:
+```js
+test('default poll interval is 150ms', async () => {
+  let ms = null;
+  const w = createClipboardWatcher({
+    readText: async () => 'x', readHTML: async () => '', write: async () => {},
+    convert: () => null, isEnabled: () => true,
+    setIntervalImpl: (fn, t) => { ms = t; return 1; }, clearIntervalImpl: () => {},
+  });
+  await w.start();
+  assert.equal(ms, 150);
+});
+test('re-adds formatting when another app rewrites the same text', async () => {
+  const { w, state } = setup({ text: 'old' });
+  await w.start();
+  state.text = '## new';
+  assert.equal(await w.tick(), 'converted');
+  state.html = '';
+  const results = [];
+  for (let i = 0; i < 4; i++) results.push(await w.tick());
+  assert.ok(results.includes('reconverted'), results.join(','));
+  assert.equal(state.writes.length, 2);
+});
+test('gives up after 3 re-adds of the same text', async () => {
+  const { w, state } = setup({ text: 'old' });
+  await w.start();
+  state.text = '## new';
+  await w.tick();
+  let re = 0;
+  for (let i = 0; i < 40; i++) {
+    state.html = '';
+    if ((await w.tick()) === 'reconverted') re++;
+  }
+  assert.equal(re, 3);
+});
+test('no re-add while our html is still there', async () => {
+  const { w, state } = setup({ text: 'old' });
+  await w.start();
+  state.text = '## new';
+  await w.tick();
+  for (let i = 0; i < 12; i++) assert.equal(await w.tick(), 'same');
+  assert.equal(state.writes.length, 1);
+});
+```
+- [ ] **Step 1:** Update the harness line and append the tests.
+- [ ] **Step 2:** Implement the watcher and `main.js` changes.
+- [ ] **Step 3:** The reviewer runs `npm test` and `npm run self-test`. Shell commands are disabled for the implementer.
