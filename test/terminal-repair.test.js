@@ -67,3 +67,25 @@ test('pipes inside terminal table cells are escaped', () => {
   const md = repairTerminal('┌───────┬──────┐\n│ Expr  │ Note │\n├───────┼──────┤\n│ a | b │ pipe │\n└───────┴──────┘');
   assert.match(md, /^\| a \\\| b \| pipe \|$/m);
 });
+test('partial selection: middle rows of a Claude Code box table', () => {
+  const L = read('claude-code-terminal.txt').split('\n');
+  assert.equal(
+    repairTerminal(L.slice(8, 14).join('\n')),
+    '| Free | $0 | Trying the product out for a few days before deciding whether it is worth paying for |\n| --- | --- | --- |\n| Pro | $20/month | Individuals |'
+  );
+});
+test('partial selection: box table starting at the header row (no top border)', () => {
+  const L = read('claude-code-terminal.txt').split('\n');
+  assert.equal(repairTerminal(L.slice(7, 16).join('\n')), TABLE);
+});
+test('partial selection: agy table rows without header separator', () => {
+  const L = read('agy-terminal.txt').split('\n');
+  assert.equal(
+    repairTerminal(L.slice(9, 13).join('\n')),
+    '| Free | $0 | Trying the product out for a few days before deciding whether it is worth paying for |\n| --- | --- | --- |\n| Pro | $20/month | Individuals |\n| Team | $50/month | Small teams that need shared workspaces and admin controls |'
+  );
+});
+test('two-column open rows become a table; multi-line quotes stay quotes', () => {
+  assert.equal(repairTerminal('A │ B\nC │ D'), '| A | B |\n| --- | --- |\n| C | D |');
+  assert.equal(repairTerminal('│ one\n│ two'), '> one two');
+});

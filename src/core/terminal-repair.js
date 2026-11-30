@@ -1,6 +1,7 @@
 'use strict';
 
 const OPEN_TABLE_SEP_RE = /^─[─┼]*$/;
+const BOX_MID_BORDER_RE = /^├[─┼┬┴┤]+$/;
 const LIST_ITEM_RE = /^(\s*)([-*•]|\d+[.)])\s+(.*)$/;
 const STATUS_MARKER_RE = /^(\s*)[⏺●⎿] /;
 const HEADING_MAX_LEN = 60;
@@ -45,13 +46,42 @@ function preprocessLines(text) {
 }
 
 /**
- * Return true if `lines[index]` starts a box-drawn table.
+ * Count occurrences of the vertical box bar `│` in a line.
+ * @param {string} line
+ * @returns {number}
+ */
+function countPipes(line) {
+  let count = 0;
+  for (let i = 0; i < line.length; i += 1) {
+    if (line[i] === '│') {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * Return true if `line` is an agy open-table `─┼─` header separator.
+ * @param {string} line
+ * @returns {boolean}
+ */
+function isOpenTableSep(line) {
+  const trimmed = line.trim();
+  return trimmed.includes('┼') && OPEN_TABLE_SEP_RE.test(trimmed);
+}
+
+/**
+ * Return true if `lines[index]` starts a box-drawn table (full or partial).
  * @param {Array<string>} lines
  * @param {number} index
  * @returns {boolean}
  */
 function isBoxTableStart(lines, index) {
-  return lines[index].trim().startsWith('┌');
+  const trimmed = lines[index].trim();
+  if (trimmed.startsWith('┌') || BOX_MID_BORDER_RE.test(trimmed)) {
+    return true;
+  }
+  return trimmed.startsWith('│') && countPipes(trimmed) >= 2;
 }
 
 /**
@@ -61,11 +91,18 @@ function isBoxTableStart(lines, index) {
  * @returns {boolean}
  */
 function isOpenTableStart(lines, index) {
-  if (!lines[index].includes('│') || index + 1 >= lines.length) {
+  const line = lines[index];
+  if (line === '' || !line.includes('│') || index + 1 >= lines.length) {
     return false;
   }
-  const nextTrimmed = lines[index + 1].trim();
-  return nextTrimmed.includes('┼') && OPEN_TABLE_SEP_RE.test(nextTrimmed);
+  if (isOpenTableSep(lines[index + 1])) {
+    return true;
+  }
+  if (line.trim().startsWith('│')) {
+    return false;
+  }
+  const next = lines[index + 1];
+  return next !== '' && countPipes(next) === countPipes(line);
 }
 
 /**
@@ -186,10 +223,17 @@ function formatGfmTable(header, rows) {
 function parseBoxTable(lines, startIndex) {
   const groups = [];
   let currentGroup = [];
-  let index = startIndex + 1;
+  let index = startIndex;
 
   while (index < lines.length) {
     const trimmed = lines[index].trim();
+    if (trimmed.startsWith('┌')) {
+      if (index === startIndex) {
+        index += 1;
+        continue;
+      }
+      break;
+    }
     if (trimmed.startsWith('└')) {
       index += 1;
       break;
@@ -202,7 +246,7 @@ function parseBoxTable(lines, startIndex) {
       index += 1;
       continue;
     }
-    if (trimmed.startsWith('│')) {
+    if (trimmed.startsWith('│') && countPipes(trimmed) >= 2) {
       const cells = trimmed.split('│').slice(1, -1).map((cell) => cell.trim());
       currentGroup.push(cells);
       index += 1;
@@ -221,8 +265,9 @@ function parseBoxTable(lines, startIndex) {
   let header;
   let rows;
   if (groups.length === 1) {
-    header = groups[0][0];
-    rows = buildTableRows(groups[0].slice(1), header.length);
+    const merged = buildTableRows(groups[0], groups[0][0].length);
+    header = merged[0];
+    rows = merged.slice(1);
   } else if (groups.length === 2) {
     header = mergeBoxRow(groups[0]);
     rows = buildTableRows(groups[1], header.length);
@@ -241,17 +286,39 @@ function parseBoxTable(lines, startIndex) {
  * @returns {{ block: string, nextIndex: number }}
  */
 function parseOpenTable(lines, startIndex) {
-  const header = lines[startIndex].split('│').map((cell) => cell.trim());
-  const rawRows = [];
-  let index = startIndex + 2;
+  const splitCells = (line) => line.split('│').map((cell) => cell.trim());
+  const hasSeparator =
+    startIndex + 1 < lines.length && isOpenTableSep(lines[startIndex + 1]);
 
-  while (index < lines.length && lines[index].includes('│')) {
-    rawRows.push(lines[index].split('│').map((cell) => cell.trim()));
+  if (hasSeparator) {
+    const header = splitCells(lines[startIndex]);
+    const rawRows = [];
+    let index = startIndex + 2;
+
+    while (index < lines.length && lines[index].includes('│')) {
+      rawRows.push(splitCells(lines[index]));
+      index += 1;
+    }
+
+    const rows = buildTableRows(rawRows, header.length);
+    return { block: formatGfmTable(header, rows), nextIndex: index };
+  }
+
+  const pipeCount = countPipes(lines[startIndex]);
+  const rawRows = [];
+  let index = startIndex;
+
+  while (
+    index < lines.length &&
+    lines[index] !== '' &&
+    countPipes(lines[index]) === pipeCount
+  ) {
+    rawRows.push(splitCells(lines[index]));
     index += 1;
   }
 
-  const rows = buildTableRows(rawRows, header.length);
-  return { block: formatGfmTable(header, rows), nextIndex: index };
+  const merged = buildTableRows(rawRows, pipeCount + 1);
+  return { block: formatGfmTable(merged[0], merged.slice(1)), nextIndex: index };
 }
 
 /**
