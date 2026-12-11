@@ -9,6 +9,7 @@
   "author": "Akshat Gupta",
   "scripts": {
     "test": "node --test \"test/**/*.test.js\"",
+    "bench:tables": "electron scripts/bench-table-image.js",
     "start": "electron .",
     "self-test": "electron . --self-test test/fixtures/source.md",
     "icons": "node scripts/make-icons.js",

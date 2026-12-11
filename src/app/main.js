@@ -21,7 +21,7 @@ const keystroke = require('./keystroke');
 const { createClipboardAdapter } = require('./clipboard-adapter');
 const { createClipboardWatcher } = require('./clipboard-watcher');
 const { runPasteFlow } = require('./paste-flow');
-const { renderTableImage } = require('./table-image');
+const { renderTableImage, prewarmTableRenderer, releaseTableRenderer } = require('./table-image');
 const { createPickerController } = require('./picker-window');
 const { createStatusWindow } = require('./status-window');
 
@@ -153,6 +153,7 @@ async function triggerPaste({ fromTray = false } = {}) {
       clipboard: createClipboardAdapter(clipboard, ClipboardItem),
       showPicker: async (pieces, medium) => {
         pickerWasShown = true;
+        if (medium && pieces.some((piece) => piece.kind === 'table')) prewarmTableRenderer();
         return picker.show(pieces, medium);
       },
       sendPaste: async () => {
@@ -196,6 +197,7 @@ async function triggerPaste({ fromTray = false } = {}) {
     notify(err && err.message ? err.message : String(err));
   } finally {
     flowRunning = false;
+    releaseTableRenderer();
   }
 }
 
