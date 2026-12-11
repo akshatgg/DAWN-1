@@ -26,6 +26,8 @@ const TABLE = [
 // Renderer strategies to compare.
 const STRATEGIES = [
   { name: 'Current: new renderer per paste', warm: 'never' },
+  { name: 'Easy fix: renderer always warm', warm: 'always' },
+  { name: 'Warm only while the picker is open', warm: 'picker' },
 ];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -34,15 +36,22 @@ const memoryMB = () => app.getAppMetrics().reduce((sum, m) => sum + m.memory.wor
 async function runStrategy({ name, warm }) {
   await sleep(IDLE_GAP_MS);
   const baseline = memoryMB();
+  if (warm === 'always') tableImage.prewarmTableRenderer();
   const times = [];
   let idle = 0;
   for (let i = 0; i < PASTES; i += 1) {
     await sleep(IDLE_GAP_MS);
     idle = Math.max(idle, memoryMB() - baseline);
+    if (warm === 'picker') {
+      tableImage.prewarmTableRenderer();
+      await sleep(PICKER_OPEN_MS);
+    }
     const start = performance.now();
     await tableImage.renderTableImage(TABLE);
     times.push(performance.now() - start);
+    if (warm === 'always') tableImage.prewarmTableRenderer();
   }
+  tableImage.releaseTableRenderer();
   times.sort((a, b) => a - b);
   const median = times[Math.floor(times.length / 2)];
   return {

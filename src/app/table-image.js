@@ -15,6 +15,28 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+let warmWindow = null;
+
+function createRendererWindow() {
+  return new BrowserWindow({
+    show: false, width: 1200, height: 800, useContentSize: true, backgroundColor: '#ffffff',
+    webPreferences: { offscreen: false, contextIsolation: true, nodeIntegration: false },
+  });
+}
+
+function prewarmTableRenderer() {
+  if (warmWindow) return;
+  const win = createRendererWindow();
+  const ready = win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(buildTablePage('')));
+  ready.catch(() => {});
+  warmWindow = { win, ready };
+}
+
+function releaseTableRenderer() {
+  if (warmWindow && !warmWindow.win.isDestroyed()) warmWindow.win.destroy();
+  warmWindow = null;
+}
+
 /**
  * Build a standalone HTML document wrapping rendered table markup for capture.
  * @param {string} markdown
@@ -31,22 +53,18 @@ function buildTablePage(markdown) {
  * @returns {Promise<import('electron').NativeImage>}
  */
 async function renderTableImage(markdown) {
-  const win = new BrowserWindow({
-    show: false,
-    width: 1200,
-    height: 800,
-    useContentSize: true,
-    backgroundColor: '#ffffff',
-    webPreferences: {
-      offscreen: false,
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
-  });
+  const warm = warmWindow;
+  warmWindow = null;
+  const win = warm ? warm.win : createRendererWindow();
 
   try {
-    const page = buildTablePage(markdown);
-    await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(page));
+    if (warm) {
+      await warm.ready;
+      await win.webContents.executeJavaScript(`document.body.innerHTML = ${JSON.stringify(renderHtml(markdown))}; 1`);
+    } else {
+      const page = buildTablePage(markdown);
+      await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(page));
+    }
 
     const rect = await win.webContents.executeJavaScript(`(() => {
       const table = document.querySelector('table');
@@ -72,4 +90,4 @@ async function renderTableImage(markdown) {
   }
 }
 
-module.exports = { renderTableImage };
+module.exports = { renderTableImage, prewarmTableRenderer, releaseTableRenderer };
