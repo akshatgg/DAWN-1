@@ -25,7 +25,7 @@ const { renderTableImage } = require('./table-image');
 const { createPickerController } = require('./picker-window');
 const { createStatusWindow } = require('./status-window');
 
-const APP_ID = 'com.akshatgg.pastewise';
+const APP_ID = 'com.pastewise.app';
 
 let tray = null;
 let picker = null;

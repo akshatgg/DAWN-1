@@ -6,7 +6,7 @@
   "main": "src/app/main.js",
   "private": true,
   "license": "MIT",
-  "author": "Akshat Gupta",
+  "author": "Pastewise",
   "scripts": {
     "test": "node --test \"test/**/*.test.js\"",
     "start": "electron .",
@@ -33,7 +33,7 @@
     "electron-builder": "26.18.0"
   },
   "build": {
-    "appId": "com.akshatgg.pastewise",
+    "appId": "com.pastewise.app",
     "productName": "Pastewise",
     "directories": {
       "output": "dist"
