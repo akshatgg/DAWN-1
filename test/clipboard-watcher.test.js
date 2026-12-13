@@ -4,13 +4,14 @@ const assert = require('node:assert/strict');
 const { createClipboardWatcher } = require('../src/app/clipboard-watcher');
 
 function setup({ text = 'a', html = '', convert = () => ({ html: '<div data-clean-paste="1">A</div>', text }), enabled = true } = {}) {
-  const state = { text, html, writes: [], enabled };
+  const state = { text, html, writes: [], enabled, away: false, reads: 0 };
   const w = createClipboardWatcher({
-    readText: async () => state.text,
+    readText: async () => { state.reads += 1; return state.text; },
     readHTML: async () => state.html,
     write: async (d) => { state.writes.push(d); state.html = d.html; },
     convert,
     isEnabled: () => state.enabled,
+    isAway: () => state.away,
     setIntervalImpl: () => 1,
     clearIntervalImpl: () => {},
   });
@@ -87,4 +88,26 @@ test('no re-add while our html is still there', async () => {
   await w.tick();
   for (let i = 0; i < 12; i++) assert.equal(await w.tick(), 'same');
   assert.equal(state.writes.length, 1);
+});
+
+test('while the user is away the clipboard is not read', async () => {
+  const { w, state } = setup({ text: 'old' });
+  await w.start();
+  const readsBefore = state.reads;
+  state.away = true;
+  state.text = '## copied by another app';
+  assert.equal(await w.tick(), 'away');
+  assert.equal(state.reads, readsBefore);
+  assert.equal(state.writes.length, 0);
+});
+
+test('the first copy after coming back is converted on the next tick', async () => {
+  const { w, state } = setup({ text: 'old' });
+  await w.start();
+  state.away = true;
+  assert.equal(await w.tick(), 'away');
+  state.away = false;
+  state.text = '## first copy back';
+  assert.equal(await w.tick(), 'converted');
+  assert.equal(state.writes[0].text, '## first copy back');
 });

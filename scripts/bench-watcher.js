@@ -9,6 +9,7 @@
 const { createClipboardWatcher } = require('../src/app/clipboard-watcher');
 
 const BUDGET_MS = 300; // a copy must be formatted before the user can paste it
+const AWAY_AFTER_MS = 60_000; // no keyboard or mouse input for 60 s = the user is away
 
 // Simulated workday: minutes active at the Mac, then minutes away (meetings, lunch, breaks).
 const WORKDAY = [
@@ -21,6 +22,8 @@ const WORKDAY = [
 // Polling strategies to compare. Each one runs through the same workday.
 const STRATEGIES = [
   { name: 'Current: fixed 150 ms', intervalMs: 150 },
+  { name: 'Easy fix: fixed 1 s', intervalMs: 1000 },
+  { name: 'Away-aware 150 ms', intervalMs: 150, awayAware: true },
 ];
 
 // Small seeded random generator, so every run produces the same copies at the same times.
@@ -93,6 +96,7 @@ async function runStrategy(strategy, { copies, dayMs }) {
     },
     convert: ({ text }) => ({ html: `<p data-clean-paste="1">${text}</p>` }),
     intervalMs: strategy.intervalMs,
+    isAway: strategy.awayAware ? () => now - lastInputAt >= AWAY_AFTER_MS : undefined,
     setIntervalImpl: (_fn, ms) => {
       tickEveryMs = ms;
       return 1;

@@ -17,6 +17,7 @@ function createClipboardWatcher({
   convert,
   isEnabled = () => true,
   intervalMs = 150,
+  isAway = () => false,
   checkEvery = 4,
   setIntervalImpl = setInterval,
   clearIntervalImpl = clearInterval,
@@ -40,6 +41,9 @@ function createClipboardWatcher({
     try {
       if (!isEnabled()) {
         return 'disabled';
+      }
+      if (isAway()) {
+        return 'away';
       }
 
       const text = await readText();
