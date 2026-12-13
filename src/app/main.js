@@ -9,6 +9,7 @@ const {
   globalShortcut,
   Menu,
   Notification,
+  powerMonitor,
   powerSaveBlocker,
   systemPreferences,
   Tray,
@@ -37,6 +38,8 @@ let flowRunning = false;
 let isQuitting = false;
 let shortcutTimer = null;
 let powerSaveBlockerId = null;
+let screenLocked = false;
+const AWAY_AFTER_SECONDS = 60;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -330,8 +333,11 @@ function initApp() {
       readHTML: () => clipboardAdapter.readHTML(),
       write: (data) => clipboardAdapter.write(data),
       convert: (c) => autoConvert({ ...c, medium: Boolean(currentSettings?.medium) }),
+      isAway: () => screenLocked || powerMonitor.getSystemIdleTime() >= AWAY_AFTER_SECONDS,
       isEnabled: () => currentSettings?.autoFormat !== false && !flowRunning,
     });
+    powerMonitor.on('lock-screen', () => { screenLocked = true; });
+    powerMonitor.on('unlock-screen', () => { screenLocked = false; });
     watcher.start();
     syncPowerSaveBlocker();
 

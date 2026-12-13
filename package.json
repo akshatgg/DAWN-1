@@ -9,6 +9,7 @@
   "author": "Pastewise",
   "scripts": {
     "test": "node --test \"test/**/*.test.js\"",
+    "bench": "node scripts/bench-watcher.js",
     "start": "electron .",
     "self-test": "electron . --self-test test/fixtures/source.md",
     "icons": "node scripts/make-icons.js",
